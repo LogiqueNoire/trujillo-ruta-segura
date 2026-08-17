@@ -1,0 +1,140 @@
+{
+  "version": 8,
+  "name": "Trujillo Offline",
+  "sources": {
+    "trujillo": {
+      "type": "vector",
+      "tiles": [
+        "asset://tiles/{z}/{x}/{y}.pbf"
+      ],
+      "minzoom": 0,
+      "maxzoom": 15,
+      "scheme": "xyz",
+      "attribution": "© OpenStreetMap contributors © OpenMapTiles"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#f2efe9"
+      }
+    },
+    {
+      "id": "landcover",
+      "type": "fill",
+      "source": "trujillo",
+      "source-layer": "landcover",
+      "paint": {
+        "fill-color": "#dfe8d5",
+        "fill-opacity": 0.8
+      }
+    },
+    {
+      "id": "landuse",
+      "type": "fill",
+      "source": "trujillo",
+      "source-layer": "landuse",
+      "paint": {
+        "fill-color": "#e8e4dc",
+        "fill-opacity": 0.7
+      }
+    },
+    {
+      "id": "park",
+      "type": "fill",
+      "source": "trujillo",
+      "source-layer": "park",
+      "paint": {
+        "fill-color": "#b8d9b0"
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "trujillo",
+      "source-layer": "water",
+      "paint": {
+        "fill-color": "#9ecae1"
+      }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "trujillo",
+      "source-layer": "waterway",
+      "paint": {
+        "line-color": "#7db7d8",
+        "line-width": 1.5
+      }
+    },
+    {
+      "id": "buildings",
+      "type": "fill",
+      "source": "trujillo",
+      "source-layer": "building",
+      "minzoom": 13,
+      "paint": {
+        "fill-color": "#d9d2c5",
+        "fill-outline-color": "#c4bcae"
+      }
+    },
+    {
+      "id": "roads",
+      "type": "line",
+      "source": "trujillo",
+      "source-layer": "transportation",
+      "paint": {
+        "line-color": "#ffffff",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          0.5,
+          12,
+          1.5,
+          15,
+          5
+        ]
+      }
+    },
+    {
+      "id": "roads-major",
+      "type": "line",
+      "source": "trujillo",
+      "source-layer": "transportation",
+      "filter": [
+        "in",
+        "class",
+        "motorway",
+        "trunk",
+        "primary",
+        "secondary"
+      ],
+      "paint": {
+        "line-color": "#f4a261",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          1,
+          12,
+          2,
+          15,
+          6
+        ]
+      }
+    }
+  ]
+}

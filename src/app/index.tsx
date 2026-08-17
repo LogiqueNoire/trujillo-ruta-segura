@@ -1,5 +1,5 @@
 import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AnimatedIcon } from '@/components/animated-icon';
@@ -8,6 +8,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import MapaScreen from './MapaScreen';
+import { useState } from 'react';
 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -28,35 +30,33 @@ function getDevMenuHint() {
   );
 }
 
+
 export default function HomeScreen() {
+  const [showPanel, setShowPanel] = useState(true);
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+      <View style={{ flex: 1, width: "100%" }}>
+        <MapaScreen />
+      </View>
+      {showPanel &&
+        <SafeAreaView style={styles.safeArea} edges={[]}>
+          <ThemedView style={styles.heroSection}>
+            <AnimatedIcon />
+            <ThemedText type="title" style={styles.title}>
+              Welcome to&nbsp;Expo
+            </ThemedText>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
+            <Pressable
+              style={styles.toggleButton}
+              onPress={() => setShowPanel(!showPanel)}
+            >
+              <ThemedText type="code" style={styles.code}>
+                Start finding routes
+              </ThemedText>
+            </Pressable>
+          </ThemedView>
+          {Platform.OS === 'web' && <WebBadge />}
+        </SafeAreaView>}
     </ThemedView>
   );
 }
@@ -65,22 +65,28 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     justifyContent: 'center',
-    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 0,
   },
   safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
+    padding: 0,
+    margin: 0,
+    position: 'absolute',
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    maxWidth: MaxContentWidth - 200,
+    borderRadius: Spacing.six,
   },
   heroSection: {
+    //backgroundColor: 'transparent',
+    margin: 0,
     alignItems: 'center',
     justifyContent: 'center',
     flex: 1,
     paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.four,
+    borderRadius: Spacing.six,
     gap: Spacing.four,
+    height: 350
   },
   title: {
     textAlign: 'center',
@@ -88,11 +94,17 @@ const styles = StyleSheet.create({
   code: {
     textTransform: 'uppercase',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  toggleButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+
+    borderRadius: 20,
+    backgroundColor: 'white',
+
+    elevation: 5,
+  },
+
+  toggleText: {
+    fontWeight: 'bold',
   },
 });

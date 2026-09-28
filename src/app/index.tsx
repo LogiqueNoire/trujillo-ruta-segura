@@ -3,13 +3,12 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import MapaScreen from './MapaScreen';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useState } from 'react';
+import MapaScreen from './MapaScreen';
 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -43,7 +42,10 @@ export default function HomeScreen() {
           <ThemedView style={styles.heroSection}>
             <AnimatedIcon />
             <ThemedText type="title" style={styles.title}>
-              Welcome to&nbsp;Expo
+              Bienvenido a
+            </ThemedText>
+            <ThemedText type="title" style={styles.title}>
+              Trujillo Ruta Segura
             </ThemedText>
 
             <Pressable
@@ -51,7 +53,7 @@ export default function HomeScreen() {
               onPress={() => setShowPanel(!showPanel)}
             >
               <ThemedText type="code" style={styles.code}>
-                Start finding routes
+                Empezar
               </ThemedText>
             </Pressable>
           </ThemedView>

@@ -5,7 +5,7 @@
     "trujillo": {
       "type": "vector",
       "tiles": [
-        "asset://tiles/{z}/{x}/{y}.pbf"
+        "asset://maps/tiles/{z}/{x}/{y}.pbf"
       ],
       "minzoom": 0,
       "maxzoom": 15,

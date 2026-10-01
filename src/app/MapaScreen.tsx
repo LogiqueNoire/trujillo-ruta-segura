@@ -2,6 +2,8 @@ import * as Location from 'expo-location';
 import {
   Camera,
   type CameraRef,
+  GeoJSONSource,
+  Layer,
   Map,
   type MapRef,
   StyleSpecification,
@@ -22,6 +24,7 @@ import {
   View,
 } from 'react-native';
 
+import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
 
 const style = trujilloStyle as StyleSpecification;
@@ -44,16 +47,33 @@ type Escala = { lon: number; lat: number };
 // entre sin precision.
 const ASA = 48;
 
+function featureRuta(
+  id: string,
+  geometry: { type: string; coordinates: number[][] },
+) {
+  return {
+    type: 'Feature' as const,
+    id,
+    properties: { id },
+    geometry: {
+      type: 'LineString' as const,
+      coordinates: geometry.coordinates as [number, number][],
+    },
+  };
+}
+
 export default function MapaScreen({
   onConfirmar,
 }: {
-  onConfirmar?: (destino: Punto) => Promise<unknown> | unknown;
+  onConfirmar?: (destino: Punto, ruta: RespuestaRuta) => Promise<unknown> | unknown;
 }) {
   const [permiso, setPermiso] = useState<Location.PermissionStatus | null>(null);
   const [destino, setDestino] = useState<Punto | null>(null);
   const [pantalla, setPantalla] = useState<Pantalla | null>(null);
   const [estado, setEstado] = useState<EstadoConfirmacion>('inactivo');
   const [arrastrando, setArrastrando] = useState(false);
+  const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
+  const [errorRuta, setErrorRuta] = useState<string | null>(null);
   const cameraRef = useRef<CameraRef>(null);
   const mapRef = useRef<MapRef>(null);
   // Guardamos la ubicacion solo para disparar el centrado, no para renderizar.
@@ -169,6 +189,8 @@ export default function MapaScreen({
   const moverDestino = (p: Punto) => {
     destinoRef.current = p;
     setDestino(p);
+    setRuta(null);
+    setErrorRuta(null);
     setEstado((e) => (e === 'confirmado' ? 'inactivo' : e));
   };
 
@@ -181,6 +203,8 @@ export default function MapaScreen({
     if (destino) return;
     const [lon, lat] = e.nativeEvent.lngLat;
     setEstado('inactivo');
+    setRuta(null);
+    setErrorRuta(null);
     // Sin esto la proyeccion cacheada puede coincidir con la nueva y el pin
     // se quedaria sin coordenada en pantalla, invisible.
     ultimaProyeccion.current = null;
@@ -239,20 +263,43 @@ export default function MapaScreen({
   const tamCabeza = arrastrando ? 40 : 34;
   const tamNucleo = arrastrando ? 30 : 24;
 
+  const geoRutas = (() => {
+    if (!ruta?.rutas) return null;
+    const features = [];
+    if (ruta.rutas.corta?.geometry?.coordinates?.length) {
+      features.push(featureRuta('corta', ruta.rutas.corta.geometry));
+    }
+    if (ruta.rutas.segura?.geometry?.coordinates?.length) {
+      features.push(featureRuta('segura', ruta.rutas.segura.geometry));
+    }
+    if (!features.length) return null;
+    return { type: 'FeatureCollection' as const, features };
+  })();
+
   const confirmar = () => {
     if (!destino || estado !== 'inactivo') return;
+    if (!ubicacion) {
+      setErrorRuta('Activa el GPS para usar tu ubicación como origen.');
+      return;
+    }
+
     setEstado('cargando');
-    // Sin callback no hay nada que awaits, asi que el estado de carga pasaria
-    // demasiado rapido para verse. Este delay es solo para poder observar la
-    // mecanica; se va cuando le pases onConfirmar.
-    const trabajo = onConfirmar
-      ? Promise.resolve(onConfirmar(destino))
-      : new Promise((r) => setTimeout(r, 700));
+    setErrorRuta(null);
+
+    const trabajo = calcularRuta(ubicacion, destino).then(async (respuesta) => {
+      setRuta(respuesta);
+      if (onConfirmar) await onConfirmar(destino, respuesta);
+      return respuesta;
+    });
 
     trabajo.then(
       () => setEstado('confirmado'),
       (e) => {
+        const mensaje =
+          e instanceof Error ? e.message : 'No se pudo calcular la ruta';
         console.log('[destino] fallo al confirmar', e);
+        setErrorRuta(mensaje);
+        setRuta(null);
         setEstado('inactivo');
       },
     );
@@ -263,8 +310,13 @@ export default function MapaScreen({
     ultimaProyeccion.current = null;
     setPantalla(null);
     setDestino(null);
+    setRuta(null);
+    setErrorRuta(null);
     setEstado('inactivo');
   };
+
+  const segura = ruta?.rutas.segura;
+  const corta = ruta?.rutas.corta;
 
   return (
     <View style={styles.container}>
@@ -279,6 +331,39 @@ export default function MapaScreen({
       >
         <Camera ref={cameraRef} initialViewState={INICIO} />
         {permiso === 'granted' && <UserLocation animated accuracy />}
+
+        {geoRutas && (
+          <GeoJSONSource id="rutas" data={geoRutas}>
+            <Layer
+              id="ruta-corta"
+              type="line"
+              filter={['==', ['get', 'id'], 'corta']}
+              layout={{
+                'line-join': 'round',
+                'line-cap': 'round',
+              }}
+              paint={{
+                'line-color': '#9AA0A6',
+                'line-width': 4,
+                'line-opacity': 0.85,
+              }}
+            />
+            <Layer
+              id="ruta-segura"
+              type="line"
+              filter={['==', ['get', 'id'], 'segura']}
+              layout={{
+                'line-join': 'round',
+                'line-cap': 'round',
+              }}
+              paint={{
+                'line-color': '#1F9D55',
+                'line-width': 5,
+                'line-opacity': 0.95,
+              }}
+            />
+          </GeoJSONSource>
+        )}
       </Map>
 
       {/*
@@ -364,11 +449,39 @@ export default function MapaScreen({
         <View style={styles.tarjeta} pointerEvents="box-none">
           <View style={styles.tarjetaCaja}>
             <Text style={styles.tarjetaTitulo}>
-              {arrastrando ? 'Ajustando destino' : 'Destino seleccionado'}
+              {arrastrando
+                ? 'Ajustando destino'
+                : estado === 'confirmado'
+                  ? 'Ruta calculada'
+                  : 'Destino seleccionado'}
             </Text>
             <Text style={styles.tarjetaCoordenadas}>
               {destino.lat.toFixed(5)}, {destino.lon.toFixed(5)}
             </Text>
+
+            {errorRuta ? (
+              <Text style={styles.errorTexto}>{errorRuta}</Text>
+            ) : null}
+
+            {ruta ? (
+              <View style={styles.resumenCaja}>
+                <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
+                {segura ? (
+                  <Text style={styles.detalleTexto}>
+                    Segura · {segura.distancia_texto} · {segura.tiempo_texto}
+                  </Text>
+                ) : null}
+                {corta && !ruta.comparacion.mismo_camino ? (
+                  <Text style={styles.detalleSecundario}>
+                    Corta · {corta.distancia_texto} · {corta.tiempo_texto}
+                  </Text>
+                ) : null}
+                <Text style={styles.detalleSecundario}>
+                  Turno {ruta.turno_texto}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.acciones}>
               <Pressable
                 style={styles.botonSecundario}
@@ -389,7 +502,7 @@ export default function MapaScreen({
                 {estado === 'cargando' ? (
                   <View style={styles.cargando}>
                     <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.botonTextoPrimario}>Guardando</Text>
+                    <Text style={styles.botonTextoPrimario}>Calculando</Text>
                   </View>
                 ) : (
                   <Text style={styles.botonTextoPrimario}>
@@ -451,6 +564,27 @@ const styles = StyleSheet.create({
   },
   tarjetaCoordenadas: {
     fontSize: 13,
+    color: '#60646C',
+  },
+  errorTexto: {
+    fontSize: 13,
+    color: '#C62828',
+  },
+  resumenCaja: {
+    gap: 4,
+  },
+  resumenTexto: {
+    fontSize: 14,
+    color: '#1A1A1A',
+    fontWeight: '500',
+  },
+  detalleTexto: {
+    fontSize: 13,
+    color: '#1F9D55',
+    fontWeight: '600',
+  },
+  detalleSecundario: {
+    fontSize: 12,
     color: '#60646C',
   },
   acciones: {

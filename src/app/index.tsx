@@ -8,7 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { WebBadge } from '@/components/web-badge';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useState } from 'react';
-import MapaScreen from './MapaScreen';
+import MapaScreen from './MapaScreen/MapaScreen';
 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -52,7 +52,7 @@ export default function HomeScreen() {
               style={styles.toggleButton}
               onPress={() => setShowPanel(!showPanel)}
             >
-              <ThemedText type="code" style={styles.code}>
+              <ThemedText type="code" style={styles.title}>
                 Empezar
               </ThemedText>
             </Pressable>
@@ -93,16 +93,13 @@ const styles = StyleSheet.create({
   title: {
     textAlign: 'center',
   },
-  code: {
-    textTransform: 'uppercase',
-  },
   toggleButton: {
     paddingHorizontal: 16,
     paddingVertical: 10,
 
     borderRadius: 20,
     backgroundColor: 'white',
-
+    color: 'black',
     elevation: 5,
   },
 

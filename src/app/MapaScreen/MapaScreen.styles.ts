@@ -1,8 +1,4 @@
 import { StyleSheet } from "react-native";
-// Lado del area tactil del asa, en dp. Mas grande que el pin para que el dedo
-// entre sin precision.
-export const ASA = 48;
-
 export const styles = StyleSheet.create({
     container: {
         flex: 1,
@@ -12,19 +8,18 @@ export const styles = StyleSheet.create({
         flex: 1,
     },
 
-    // Area tactil sobre el pin: mas grande que el pin para que el dedo entre sin
-    // precision. Es una View normal, no una del mapa, asi que siempre mide lo
-    // que le digamos y recibe el gesto.
-    asa: {
+    // Boton (icono) de establecer el punto de destino, abajo a la derecha.
+    botonDestino: {
         position: 'absolute',
-        width: ASA,
-        height: ASA,
-    },
-
-    // Pieza del pin: circulo o punta, cada una colocada por separado sobre el
-    // mapa. Se posiciona con left/top explicitos desde la proyeccion.
-    pieza: {
-        position: 'absolute',
+        right: 16,
+        bottom: 32,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: '#FFFFFF',
+        alignItems: 'center',
+        justifyContent: 'center',
+        elevation: 8,
     },
 
     // Franja superior con el aviso de GPS y el boton de usar la ubicacion. No

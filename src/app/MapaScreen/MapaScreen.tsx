@@ -9,22 +9,14 @@ import {
   StyleSpecification,
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
-import type {
-  PressEvent,
-  PressEventWithFeatures,
-} from '@maplibre/maplibre-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NativeSyntheticEvent } from 'react-native';
-import {
-  ActivityIndicator,
-  PanResponder,
-  Pressable,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
+import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
+import { type Lugar } from '@/utils/buscar';
 import {
   ajustarALimites,
   CENTRO_CIUDAD,
@@ -34,8 +26,15 @@ import {
   type Punto,
 } from '@/utils/geo';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
-import { ASA, styles } from './MapaScreen.styles';
-import { PinSalida } from './PinSalida';
+import { Buscador } from './Buscador';
+import { styles } from './MapaScreen.styles';
+import {
+  COLOR_DESTINO,
+  COLOR_SALIDA,
+  IconoPin,
+  PinAnclado,
+  PinCentrado,
+} from './Pin';
 
 const style = trujilloStyle as StyleSpecification;
 
@@ -49,23 +48,35 @@ const INICIO = {
   zoom: 15,
 };
 
+// Con menos zoom que esto la ciudad ya cabe entera en pantalla y el resto es
+// fondo vacio: el mbtiles solo cubre Trujillo.
+const ZOOM_MINIMO = 10;
+
+// Zoom al llevar el mapa a un destino elegido en el buscador.
+const ZOOM_DESTINO = 16;
+
 // Si el punto de salida esta a menos de esto de la ubicacion, se considera que
 // coinciden y no se ofrece el boton para usar la ubicacion.
 const COINCIDE_M = 20;
-// Mover la salida mas que esto respecto a la ruta calculada la deja obsoleta.
-const RUTA_OBSOLETA_M = 10;
+// Salida y destino mas cerca que esto no tienen una ruta que calcular.
+const MIN_DISTANCIA_M = 30;
 
 type Pantalla = { x: number; y: number };
+type Proyecciones = { salida: Pantalla | null; destino: Pantalla | null };
 
-// Estados del boton confirmar. 'confirmado' solo se alcanza cuando la promesa
-// del callback resuelve; si revienta, vuelve a 'inactivo'.
-type EstadoConfirmacion = 'inactivo' | 'cargando' | 'confirmado';
+// Etapas de la pantalla:
+//  - 'salida': el pin centrado es la salida; al mover el mapa cambia la salida.
+//  - 'destino': la salida queda fijada en el mapa y el pin centrado es el
+//    destino; al mover el mapa, o al elegir en el buscador, cambia el destino.
+//  - 'ruta': salida y destino fijos y la ruta calculada a la vista.
+type Modo = 'salida' | 'destino' | 'ruta';
 
-// Escala del arrastre en grados por dp de pantalla. Depende del zoom, asi que
-// se vuelve a medir cada vez que la camara cambia de zoom.
-type Escala = { lon: number; lat: number };
+const SIN_PROYECCION: Proyecciones = { salida: null, destino: null };
 
-
+function cercanos(a: Pantalla | null, b: Pantalla | null) {
+  if (!a || !b) return a === b;
+  return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+}
 
 function featureRuta(
   id: string,
@@ -87,12 +98,23 @@ export default function MapaScreen({
 }: {
   onConfirmar?: (destino: Punto, ruta: RespuestaRuta) => Promise<unknown> | unknown;
 }) {
-  const [destino, setDestino] = useState<Punto | null>(null);
-  const [pantalla, setPantalla] = useState<Pantalla | null>(null);
-  const [estado, setEstado] = useState<EstadoConfirmacion>('inactivo');
-  const [arrastrando, setArrastrando] = useState(false);
+  const [modo, setModo] = useState<Modo>('salida');
+  // Centro del mapa al terminar el ultimo gesto. En 'salida' es la salida y en
+  // 'destino' es el destino. centroRef lo sigue en cada frame de la camara.
+  const [centro, setCentro] = useState<Punto>(CENTRO_CIUDAD);
+  const centroRef = useRef<Punto>(CENTRO_CIUDAD);
+  // Salida fijada al pasar a 'destino', y destino fijado al calcular la ruta.
+  const [salida, setSalida] = useState<Punto | null>(null);
+  const [destinoFijo, setDestinoFijo] = useState<Punto | null>(null);
+  const salidaRef = useRef<Punto | null>(null);
+  const destinoFijoRef = useRef<Punto | null>(null);
+  // Donde caen en pantalla la salida y el destino fijados; ver reproyectar().
+  const [pantalla, setPantalla] = useState<Proyecciones>(SIN_PROYECCION);
+
+  const [calculando, setCalculando] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
   const [errorRuta, setErrorRuta] = useState<string | null>(null);
+
   const cameraRef = useRef<CameraRef>(null);
   const mapRef = useRef<MapRef>(null);
   // Se refresca cada 5 s (RF-002).
@@ -102,144 +124,89 @@ export default function MapaScreen({
   // (RF-003): ni punto celeste ni centrado, y la salida queda en el centro.
   const ubicacion =
     ubicacionGps && dentroDeTrujillo(ubicacionGps) ? ubicacionGps : null;
-  // Punto de salida = centro del mapa, bajo el pin fijo de la pantalla. El ref
-  // sigue la camara en cada frame; el state se actualiza al terminar el gesto.
-  const [origen, setOrigen] = useState<Punto>(CENTRO_CIUDAD);
-  const origenRef = useRef<Punto>(CENTRO_CIUDAD);
-  // Salida con la que se pidio la ruta que se muestra (o se esta calculando).
-  const origenCalculado = useRef<Punto | null>(null);
-  // Identifica la peticion de ruta vigente; las respuestas viejas se descartan.
-  const peticion = useRef(0);
-  // El usuario ya movio el mapa a mano: el primer fix no debe quitarselo.
-  const usuarioMovio = useRef(false);
+  const { recientes, guardar } = useDestinosRecientes();
   // El centrado por GPS ocurre una sola vez, con el primer fix. Los siguientes
   // fixes solo mueven el punto celeste; mover la camara cada 5 s no deja usar
   // el mapa.
   const centrado = useRef(false);
-  // Ancla del arrastre en curso. Se lee dentro de los callbacks del PanResponder,
-  // que se crean una sola vez, asi que va en un ref.
-  const ancla = useRef<Punto | null>(null);
-  // Espejo de destino para leerlo desde el grant sin depender del cierre.
-  const destinoRef = useRef<Punto | null>(null);
-  // Ultima posicion proyectada, para no setState en cada frame de la camara.
-  const ultimaProyeccion = useRef<Pantalla | null>(null);
+  // El usuario ya movio el mapa a mano: el primer fix no debe quitarselo.
+  const usuarioMovio = useRef(false);
+
+  // Mueve el mapa, y con el el pin centrado, hasta un punto.
+  const irA = useCallback((p: Punto, zoom?: number) => {
+    centroRef.current = p;
+    setCentro(p);
+    cameraRef.current?.easeTo({
+      center: [p.lon, p.lat],
+      ...(zoom != null ? { zoom } : {}),
+      duration: 600,
+    });
+  }, []);
 
   // Cuando llega la ubicacion, movemos la camara. Lo hacemos imperativamente
   // porque Camera.initialViewState solo se aplica en el primer render.
   useEffect(() => {
     if (!ubicacion || centrado.current) return;
     centrado.current = true;
-    // Si el usuario ya toco el mapa, su eleccion manda. Centrar despues en el
-    // GPS lo saca de pantalla sin avisar.
-    if (destinoRef.current || usuarioMovio.current) return;
+    // Si el usuario ya toco el mapa o ya paso a elegir el destino, su eleccion
+    // manda. Centrar despues en el GPS lo saca de pantalla sin avisar.
+    if (modo !== 'salida' || usuarioMovio.current) return;
     cameraRef.current?.easeTo({
       center: [ubicacion.lon, ubicacion.lat],
       zoom: 15,
       duration: 1200,
     });
-  }, [ubicacion]);
+  }, [ubicacion, modo]);
 
-  // El asa va encima del pin, asi que hay que reproyectarla cada vez que la
-  // camara se mueve. project() es asincrono y devuelve en pixeles del mapa.
+  // La salida y el destino fijados son pines anclados a una coordenada, asi que
+  // hay que reproyectarlos cada vez que la camara se mueve. project() es
+  // asincrono y devuelve dp, la misma unidad que left y top.
   const reproyectar = useCallback(async () => {
-    const punto = destinoRef.current;
-    if (!punto || !mapRef.current) return;
-    const [x, y] = await mapRef.current.project([punto.lon, punto.lat]);
-    // Si la proyeccion sale rara, dejamos el pin donde estaba. Sin este filtro
-    // un project() que devuelve NaN deja left y top sin sentido y el pin se
-    // desaparece de la pantalla sin aviso.
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const previa = ultimaProyeccion.current;
-    // Durante el paneo esto corre a cada frame. Si la posicion no cambio de
-    // verdad, un setState por frame solo quema CPU.
-    if (previa && Math.abs(previa.x - x) < 0.5 && Math.abs(previa.y - y) < 0.5) {
-      return;
-    }
-    ultimaProyeccion.current = { x, y };
-    setPantalla({ x, y });
-  }, []);
-
-  // Cuantos grados vale un dp de pantalla a la zoom actual. Con dos unproject
-  // alcanza: el origen y un punto 100dp a la derecha y abajo. y crece hacia
-  // abajo y la latitud hacia el norte, asi que el coeficiente de latitud sale
-  // negativo y no hay que corregirlo.
-  //
-  // Se mide aqui y no solo al agarrar el pin porque unproject es asincrono: si
-  // el primer movimiento del dedo llegara antes de que la promesa resuelva, el
-  // arrastre se quedaria con la escala de siempre, que al empezar es cero.
-  const escalaLista = useRef<Escala | null>(null);
-  const calibrar = useCallback(async () => {
     const mapa = mapRef.current;
     if (!mapa) return;
-    try {
-      const [x0, y0] = await mapa.unproject([0, 0]);
-      const [x1, y1] = await mapa.unproject([100, 100]);
-      if (
-        !Number.isFinite(x0) ||
-        !Number.isFinite(y0) ||
-        !Number.isFinite(x1) ||
-        !Number.isFinite(y1)
-      ) {
-        return;
-      }
-      escalaLista.current = { lon: (x1 - x0) / 100, lat: (y1 - y0) / 100 };
-    } catch (e) {
-      console.log('[pin] no se pudo calibrar la escala', e);
-    }
+    const proyectar = async (p: Punto | null) => {
+      if (!p) return null;
+      const [x, y] = await mapa.project([p.lon, p.lat]);
+      // Si la proyeccion sale rara, dejamos el pin donde estaba. Sin este
+      // filtro un NaN deja left y top sin sentido y el pin desaparece.
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+    };
+    const [nuevaSalida, nuevoDestino] = await Promise.all([
+      proyectar(salidaRef.current),
+      proyectar(destinoFijoRef.current),
+    ]);
+    // Durante el paneo esto corre a cada frame. Si nada cambio de verdad, un
+    // setState por frame solo quema CPU.
+    setPantalla((previa) => {
+      const s = nuevaSalida === undefined ? previa.salida : nuevaSalida;
+      const d = nuevoDestino === undefined ? previa.destino : nuevoDestino;
+      return cercanos(previa.salida, s) && cercanos(previa.destino, d)
+        ? previa
+        : { salida: s, destino: d };
+    });
   }, []);
-
-  // La escala depende del zoom, asi que se vuelve a medir cuando termina el
-  // centrado por GPS, que es el unico cambio de zoom que hace la app sola.
-  const hayUbicacion = ubicacion !== null;
-  useEffect(() => {
-    if (!hayUbicacion) return;
-    calibrar();
-  }, [hayUbicacion, calibrar]);
 
   useEffect(() => {
     reproyectar();
-  }, [destino, reproyectar]);
+  }, [modo, reproyectar]);
 
-  // Mover el pin despues de confirmar invalida la confirmacion, asi que el
-  // boton vuelve a su estado inicial.
-  const moverDestino = (p: Punto) => {
-    peticion.current++;
-    origenCalculado.current = null;
-    destinoRef.current = p;
-    setDestino(p);
-    setRuta(null);
-    setErrorRuta(null);
-    setEstado((e) => (e === 'confirmado' ? 'inactivo' : e));
-  };
-
-  // La camara se mueve: el centro del mapa es el nuevo punto de salida. Corre a
-  // cada frame, asi que solo toca refs; el state se fija al terminar el gesto.
+  // La camara se mueve: el centro del mapa es el punto que se esta eligiendo.
+  // Corre a cada frame, asi que solo toca refs; el state se fija al terminar.
   const alMoverCamara = (e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
     const { center, userInteraction } = e.nativeEvent;
     const [lon, lat] = center;
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
-      // maxBounds ya lo impide en el mapa; esto garantiza que la salida nunca
-      // quede fuera aunque el centro llegue un poco pasado el borde.
-      origenRef.current = ajustarALimites({ lat, lon });
+      // maxBounds ya impide salir de la ciudad en el mapa; esto garantiza que
+      // el punto elegido nunca quede fuera aunque el centro llegue un poco
+      // pasado el borde.
+      centroRef.current = ajustarALimites({ lat, lon });
       if (userInteraction) usuarioMovio.current = true;
-
-      // Una salida distinta deja obsoleta la ruta ya calculada (o en curso).
-      const calculado = origenCalculado.current;
-      if (calculado && distanciaM(calculado, origenRef.current) > RUTA_OBSOLETA_M) {
-        peticion.current++;
-        origenCalculado.current = null;
-        setRuta(null);
-        setErrorRuta(null);
-        setEstado('inactivo');
-      }
     }
     reproyectar();
   };
 
   const alTerminarCamara = () => {
-    setOrigen(origenRef.current);
-    // El zoom pudo cambiar con el gesto, y con el la escala del arrastre.
-    calibrar();
+    setCentro(centroRef.current);
     reproyectar();
   };
 
@@ -247,82 +214,94 @@ export default function MapaScreen({
   const usarMiUbicacion = () => {
     if (!ubicacion) return;
     usuarioMovio.current = true;
-    origenRef.current = ubicacion;
-    setOrigen(ubicacion);
-    cameraRef.current?.easeTo({
-      center: [ubicacion.lon, ubicacion.lat],
-      duration: 600,
-    });
+    irA(ubicacion);
   };
 
-  // onPress tambien dispara al tocar un Marker, asi que si ya hay destino
-  // un toque encima podria reposicionar el pin sin querer. Solo aceptamos
-  // toques del mapa cuando todavia no hay nada elegido.
-  const elegirDestino = (
-    e: NativeSyntheticEvent<PressEvent> | NativeSyntheticEvent<PressEventWithFeatures>,
-  ) => {
-    if (destino) return;
-    const [lon, lat] = e.nativeEvent.lngLat;
-    setEstado('inactivo');
+  // Fija la salida donde esta el pin y pasa a elegir el destino.
+  const establecerDestino = () => {
+    if (modo !== 'salida') return;
+    const fija = centroRef.current;
+    salidaRef.current = fija;
+    setSalida(fija);
+    setPantalla(SIN_PROYECCION);
+    setErrorRuta(null);
+    setModo('destino');
+  };
+
+  // Vuelve a mover la salida, dejando el pin donde estaba fijada.
+  const cambiarSalida = () => {
+    if (!salida || calculando) return;
+    salidaRef.current = null;
+    setSalida(null);
+    setPantalla(SIN_PROYECCION);
+    setErrorRuta(null);
+    setModo('salida');
+    irA(salida);
+  };
+
+  // Vuelve a mover el destino, dejando el pin donde estaba calculado.
+  const cambiarDestino = () => {
+    if (!destinoFijo) return;
+    destinoFijoRef.current = null;
+    setPantalla((p) => ({ ...p, destino: null }));
     setRuta(null);
     setErrorRuta(null);
-    // Sin esto la proyeccion cacheada puede coincidir con la nueva y el pin
-    // se quedaria sin coordenada en pantalla, invisible.
-    ultimaProyeccion.current = null;
-    setPantalla(null);
-    destinoRef.current = { lat, lon };
-    setDestino({ lat, lon });
+    setModo('destino');
+    irA(destinoFijo);
   };
 
-  // El asa es una View normal de React Native montada encima del mapa, asi que
-  // PanResponder funciona sin depender de las vistas nativas de MapLibre.
-  //
-  // No usamos g.moveX/moveY: son relativas a la vista que captura el gesto, que
-  // es el asa (48dp), no al mapa. Si usaramos eso, el punto se descuadra. En
-  // cambio dx/dy es la distancia recorrida, independiente del origen, y la
-  // convertimos a grados con la escala medida en calibrar().
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2,
-      // La tarjeta de confirmacion esta encima del mapa y pide el gesto cuando
-      // el dedo pasa sobre ella. Sin esto nos lo quitan a mitad del arrastre y el
-      // pin se queda corto, o directamente deja de responder al segundo arrastre.
-      onPanResponderTerminationRequest: () => false,
+  const nuevaRuta = () => {
+    salidaRef.current = null;
+    destinoFijoRef.current = null;
+    setSalida(null);
+    setDestinoFijo(null);
+    setPantalla(SIN_PROYECCION);
+    setRuta(null);
+    setErrorRuta(null);
+    setModo('salida');
+  };
 
-      onPanResponderGrant: () => {
-        // El ancla se fija aca y solo aca. Si se recalculara en cada frame los
-        // deltas se irian acumulando y el pin se dispararia al infinito.
-        ancla.current = destinoRef.current;
-        setArrastrando(true);
-        // Por si el usuario agarra el pin antes de que llegue el primer fix.
-        calibrar();
-      },
+  // El usuario elige una sugerencia del buscador: se guarda y el mapa va hasta
+  // ella, con lo que el pin centrado queda en ese destino.
+  const elegirDeBuscador = (lugar: Lugar) => {
+    if (modo !== 'destino') return;
+    const punto = { lat: lugar.lat, lon: lugar.lon };
+    // El indice ya solo trae sitios de Trujillo; esto es una red de seguridad.
+    if (!dentroDeTrujillo(punto)) return;
+    guardar(lugar);
+    setErrorRuta(null);
+    usuarioMovio.current = true;
+    irA(punto, ZOOM_DESTINO);
+  };
 
-      onPanResponderMove: (_, g) => {
-        const base = ancla.current;
-        const e = escalaLista.current;
-        if (!base || !e) return;
-        const lat = base.lat + g.dy * e.lat;
-        const lon = base.lon + g.dx * e.lon;
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        moverDestino({ lat, lon });
-      },
+  const calcular = () => {
+    if (modo !== 'destino' || !salida || calculando) return;
+    const meta = centroRef.current;
+    if (distanciaM(salida, meta) < MIN_DISTANCIA_M) {
+      setErrorRuta('El destino debe estar más lejos de la salida.');
+      return;
+    }
 
-      onPanResponderRelease: () => {
-        ancla.current = null;
-        setArrastrando(false);
-      },
-      onPanResponderTerminate: () => {
-        ancla.current = null;
-        setArrastrando(false);
-      },
-    }),
-  ).current;
+    setCalculando(true);
+    setErrorRuta(null);
 
-  // El pin crece un poco mientras se arrastra para que se vea que esta activo.
-  const tamCabeza = arrastrando ? 40 : 34;
-  const tamNucleo = arrastrando ? 30 : 24;
+    calcularRuta(salida, meta)
+      .then(async (respuesta) => {
+        if (onConfirmar) await onConfirmar(meta, respuesta);
+        destinoFijoRef.current = meta;
+        setDestinoFijo(meta);
+        setRuta(respuesta);
+        setPantalla(SIN_PROYECCION);
+        setModo('ruta');
+      })
+      .catch((e) => {
+        const mensaje =
+          e instanceof Error ? e.message : 'No se pudo calcular la ruta';
+        console.log('[destino] fallo al confirmar', e);
+        setErrorRuta(mensaje);
+      })
+      .finally(() => setCalculando(false));
+  };
 
   const geoRutas = (() => {
     if (!ruta?.rutas) return null;
@@ -337,54 +316,10 @@ export default function MapaScreen({
     return { type: 'FeatureCollection' as const, features };
   })();
 
-  const confirmar = () => {
-    if (!destino || estado !== 'inactivo') return;
-
-    const salida = origenRef.current;
-    const mia = ++peticion.current;
-    origenCalculado.current = salida;
-    setEstado('cargando');
-    setErrorRuta(null);
-
-    const trabajo = calcularRuta(salida, destino).then(async (respuesta) => {
-      // Si la salida o el destino cambiaron mientras tanto, esta respuesta ya
-      // no corresponde a lo que hay en pantalla.
-      if (mia !== peticion.current) return;
-      setRuta(respuesta);
-      if (onConfirmar) await onConfirmar(destino, respuesta);
-    });
-
-    trabajo.then(
-      () => {
-        if (mia === peticion.current) setEstado('confirmado');
-      },
-      (e) => {
-        if (mia !== peticion.current) return;
-        const mensaje =
-          e instanceof Error ? e.message : 'No se pudo calcular la ruta';
-        console.log('[destino] fallo al confirmar', e);
-        setErrorRuta(mensaje);
-        setRuta(null);
-        origenCalculado.current = null;
-        setEstado('inactivo');
-      },
-    );
-  };
-
-  const limpiar = () => {
-    peticion.current++;
-    origenCalculado.current = null;
-    destinoRef.current = null;
-    ultimaProyeccion.current = null;
-    setPantalla(null);
-    setDestino(null);
-    setRuta(null);
-    setErrorRuta(null);
-    setEstado('inactivo');
-  };
-
   const segura = ruta?.rutas.segura;
   const corta = ruta?.rutas.corta;
+  // En 'salida' la salida es el centro; despues, la fijada.
+  const origen = salida ?? centro;
 
   return (
     <View style={styles.container}>
@@ -394,16 +329,16 @@ export default function MapaScreen({
         mapStyle={style}
         logo={false}
         attribution={true}
-        onPress={elegirDestino}
         onRegionIsChanging={alMoverCamara}
         onRegionDidChange={alTerminarCamara}
       >
-        {/* maxBounds impide llevar el centro del mapa, y con el la salida,
-            fuera de la ciudad (RF-003). */}
+        {/* maxBounds impide llevar el centro del mapa, y con el la salida y el
+            destino, fuera de la ciudad (RF-003, RF-004). */}
         <Camera
           ref={cameraRef}
           initialViewState={INICIO}
           maxBounds={LIMITES_MAPA}
+          minZoom={ZOOM_MINIMO}
         />
 
         {ubicacion && (
@@ -493,176 +428,151 @@ export default function MapaScreen({
         )}
       </Map>
 
-      <PinSalida />
-
       {/*
-        El pin es una View normal de RN posicionada con mapRef.project(), no un
-        Marker. Se hizo asi porque en Android v11 las dos alternativas fallan:
-        Marker mide su hijo en un contenedor de 0x0 y nunca toma el tamano real
-        (MLRNMarkerView.kt:155), y GeoJSONSource + Layer pierde la capa cuando
-        data cambia en cada frame del arrastre. Una View de RN siempre mide bien
-        y siempre recibe el gesto.
+        Los pines son Views normales de RN, no Marker. Se hizo asi porque en
+        Android v11 Marker mide su hijo en un contenedor de 0x0 y nunca toma el
+        tamano real (MLRNMarkerView.kt:155), y GeoJSONSource + Layer pierde la
+        capa cuando data cambia en cada frame. Una View de RN siempre mide bien.
 
-        Cada pieza va como hija directa del contenedor con left/top explicitos.
-        Ojo: project() devuelve dp, que es la misma unidad que mide left y top,
-        asi que no hay que convertir a pixeles.
+        Hay un pin fijo en el centro de la pantalla (la salida o el destino que
+        se esta eligiendo) y pines anclados a coordenadas del mapa (los ya
+        fijados), posicionados con mapRef.project().
 
-        Un aviso sobre lo que NO es un problema: el pin se ve cortado cuando cae
-        en la mitad de arriba de la pantalla porque el panel de bienvenida de
-        index.tsx esta montado encima y lo tapa. Se debe a ese panel, no a estas
-        vistas.
+        Ojo: el pin se ve cortado cuando cae en la mitad de arriba de la pantalla
+        mientras el panel de bienvenida de index.tsx esta montado encima. Se debe
+        a ese panel, no a estas vistas.
       */}
-      <View style={styles.barraSuperior} pointerEvents="box-none">
-        {(estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
-          <View style={styles.avisoGpsCaja}>
-            <Text style={styles.avisoGpsTexto}>
-              {estadoGps === 'gps-apagado'
-                ? 'El GPS está apagado. Actívalo para ver tu ubicación (opcional).'
-                : 'Sin permiso de ubicación. Puedes seguir usando el mapa.'}
-            </Text>
-            <Pressable style={styles.avisoGpsBoton} onPress={reintentar}>
-              <Text style={styles.avisoGpsBotonTexto}>
-                {estadoGps === 'gps-apagado' ? 'Activar GPS' : 'Permitir'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
-        {ubicacion && distanciaM(origen, ubicacion) > COINCIDE_M && (
-          <Pressable style={styles.botonUbicacion} onPress={usarMiUbicacion}>
-            <Text style={styles.botonUbicacionTexto}>
-              Usar mi ubicación como salida
-            </Text>
-          </Pressable>
-        )}
-      </View>
-
-      {destino && pantalla && (
-        <>
-          {/* Anillo blanco, la cabeza y el nucleo, de mas grande a mas
-              pequeno. La punta se dibuja aparte, 3dp mas abajo. */}
-          <View
-            pointerEvents="none"
-            style={[
-              styles.pieza,
-              {
-                left: pantalla.x - tamCabeza / 2,
-                top: pantalla.y - 3 - tamCabeza,
-                width: tamCabeza,
-                height: tamCabeza,
-                borderRadius: tamCabeza / 2,
-                backgroundColor: '#FFFFFF',
-              },
-            ]}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.pieza,
-              {
-                left: pantalla.x - tamNucleo / 2,
-                top: pantalla.y - 3 - tamCabeza / 2 - tamNucleo / 2,
-                width: tamNucleo,
-                height: tamNucleo,
-                borderRadius: tamNucleo / 2,
-                backgroundColor:
-                  estado === 'confirmado' ? '#1F9D55' : '#2F6FEB',
-              },
-            ]}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.pieza,
-              {
-                left: pantalla.x - 5,
-                top: pantalla.y - 9,
-                borderLeftWidth: 5,
-                borderRightWidth: 5,
-                borderTopWidth: 9,
-                borderLeftColor: 'transparent',
-                borderRightColor: 'transparent',
-                borderTopColor:
-                  estado === 'confirmado' ? '#1F9D55' : '#2F6FEB',
-              },
-            ]}
-          />
-
-          {/* Asa: area tactil centrada en la coordenada, encima del pin. */}
-          <View
-            style={[
-              styles.asa,
-              { left: pantalla.x - ASA / 2, top: pantalla.y - ASA / 2 },
-            ]}
-            {...pan.panHandlers}
-          />
-        </>
+      {modo === 'salida' && <PinCentrado color={COLOR_SALIDA} />}
+      {modo === 'destino' && <PinCentrado color={COLOR_DESTINO} />}
+      {modo !== 'salida' && pantalla.salida && (
+        <PinAnclado color={COLOR_SALIDA} posicion={pantalla.salida} />
+      )}
+      {modo === 'ruta' && pantalla.destino && (
+        <PinAnclado color={COLOR_DESTINO} posicion={pantalla.destino} />
       )}
 
-      {destino && (
+      <View style={styles.barraSuperior} pointerEvents="box-none">
+        {modo === 'destino' && (
+          <Buscador recientes={recientes} onSeleccionar={elegirDeBuscador} />
+        )}
+
+        {modo === 'salida' &&
+          (estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
+            <View style={styles.avisoGpsCaja}>
+              <Text style={styles.avisoGpsTexto}>
+                {estadoGps === 'gps-apagado'
+                  ? 'El GPS está apagado. Actívalo para ver tu ubicación (opcional).'
+                  : 'Sin permiso de ubicación. Puedes seguir usando el mapa.'}
+              </Text>
+              <Pressable style={styles.avisoGpsBoton} onPress={reintentar}>
+                <Text style={styles.avisoGpsBotonTexto}>
+                  {estadoGps === 'gps-apagado' ? 'Activar GPS' : 'Permitir'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+        {modo === 'salida' &&
+          ubicacion &&
+          distanciaM(origen, ubicacion) > COINCIDE_M && (
+            <Pressable style={styles.botonUbicacion} onPress={usarMiUbicacion}>
+              <Text style={styles.botonUbicacionTexto}>
+                Usar mi ubicación como salida
+              </Text>
+            </Pressable>
+          )}
+      </View>
+
+      {/* Boton (icono) para establecer el punto de destino (RF-004). */}
+      {modo === 'salida' && (
+        <Pressable
+          style={styles.botonDestino}
+          onPress={establecerDestino}
+          accessibilityRole="button"
+          accessibilityLabel="Establecer punto de destino"
+        >
+          <IconoPin color={COLOR_DESTINO} />
+        </Pressable>
+      )}
+
+      {modo === 'destino' && (
         <View style={styles.tarjeta} pointerEvents="box-none">
           <View style={styles.tarjetaCaja}>
-            <Text style={styles.tarjetaTitulo}>
-              {arrastrando
-                ? 'Ajustando destino'
-                : estado === 'confirmado'
-                  ? '¡Ruta calculada!'
-                  : 'Destino seleccionado'}
+            <Text style={styles.tarjetaTitulo}>Elige el punto de destino</Text>
+            <Text style={styles.tarjetaCoordenadas}>
+              Mueve el mapa o usa el buscador. Salida:{' '}
+              {origen.lat.toFixed(5)}, {origen.lon.toFixed(5)}
             </Text>
             <Text style={styles.tarjetaCoordenadas}>
-              Salida: {origen.lat.toFixed(5)}, {origen.lon.toFixed(5)}
-            </Text>
-            <Text style={styles.tarjetaCoordenadas}>
-              Destino: {destino.lat.toFixed(5)}, {destino.lon.toFixed(5)} {ruta ? (<>  |   Turno {ruta.turno_texto}</>) : null}
+              Destino: {centro.lat.toFixed(5)}, {centro.lon.toFixed(5)}
             </Text>
 
             {errorRuta ? (
               <Text style={styles.errorTexto}>{errorRuta}</Text>
             ) : null}
 
-            {ruta ? (
-              <View style={styles.resumenCaja}>
-                <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
-                {segura ? (
-                  <Text style={styles.detalleTexto}>
-                    Segura · {segura.distancia_texto} · {segura.tiempo_texto}
-                  </Text>
-                ) : null}
-                {corta && !ruta.comparacion.mismo_camino ? (
-                  <Text style={styles.detalleSecundario}>
-                    Corta · {corta.distancia_texto} · {corta.tiempo_texto}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-
             <View style={styles.acciones}>
               <Pressable
                 style={styles.botonSecundario}
-                onPress={limpiar}
-                disabled={estado === 'cargando'}
+                onPress={cambiarSalida}
+                disabled={calculando}
               >
-                <Text style={styles.botonTextoSecundario}>Cambiar</Text>
+                <Text style={styles.botonTextoSecundario}>Cambiar salida</Text>
               </Pressable>
 
               <Pressable
-                style={[
-                  styles.botonPrimario,
-                  estado === 'confirmado' && styles.botonPrimarioListo,
-                ]}
-                onPress={confirmar}
-                disabled={estado !== 'inactivo'}
+                style={styles.botonPrimario}
+                onPress={calcular}
+                disabled={calculando}
               >
-                {estado === 'cargando' ? (
+                {calculando ? (
                   <View style={styles.cargando}>
                     <ActivityIndicator size="small" color="#FFFFFF" />
                     <Text style={styles.botonTextoPrimario}>Calculando</Text>
                   </View>
                 ) : (
                   <Text style={styles.botonTextoPrimario}>
-                    {estado === 'confirmado' ? 'Listo' : 'Calcular ruta segura'}
+                    Calcular ruta segura
                   </Text>
                 )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {modo === 'ruta' && ruta && (
+        <View style={styles.tarjeta} pointerEvents="box-none">
+          <View style={styles.tarjetaCaja}>
+            <Text style={styles.tarjetaTitulo}>¡Ruta calculada!</Text>
+            <Text style={styles.tarjetaCoordenadas}>
+              Turno {ruta.turno_texto}
+            </Text>
+
+            <View style={styles.resumenCaja}>
+              <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
+              {segura ? (
+                <Text style={styles.detalleTexto}>
+                  Segura · {segura.distancia_texto} · {segura.tiempo_texto}
+                </Text>
+              ) : null}
+              {corta && !ruta.comparacion.mismo_camino ? (
+                <Text style={styles.detalleSecundario}>
+                  Corta · {corta.distancia_texto} · {corta.tiempo_texto}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.acciones}>
+              <Pressable style={styles.botonSecundario} onPress={cambiarDestino}>
+                <Text style={styles.botonTextoSecundario}>Cambiar destino</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.botonPrimario, styles.botonPrimarioListo]}
+                onPress={nuevaRuta}
+              >
+                <Text style={styles.botonTextoPrimario}>Nueva ruta</Text>
               </Pressable>
             </View>
           </View>
@@ -671,5 +581,3 @@ export default function MapaScreen({
     </View>
   );
 }
-
-

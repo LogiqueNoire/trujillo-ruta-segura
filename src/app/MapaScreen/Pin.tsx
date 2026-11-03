@@ -1,26 +1,74 @@
 import { StyleSheet, View } from 'react-native';
 
-const COLOR = '#E8590C';
+export const COLOR_SALIDA = '#E8590C';
+export const COLOR_DESTINO = '#2F6FEB';
+
 const CABEZA = 34;
 const NUCLEO = 24;
 const PUNTA_ALTO = 9;
 const PUNTA_SOLAPE = 3;
 const ALTO = CABEZA - PUNTA_SOLAPE + PUNTA_ALTO;
 
-// Pin del punto de salida (RF-003). Esta fijo en el centro de la pantalla: el
-// mapa se mueve por debajo y el punto de salida es lo que quede bajo la punta.
-// Por eso es una View normal y no un marcador del mapa.
-export function PinSalida() {
+type Pantalla = { x: number; y: number };
+
+function Forma({ color }: { color: string }) {
+  return (
+    <View style={styles.forma}>
+      <View style={styles.cabeza}>
+        <View style={[styles.nucleo, { backgroundColor: color }]} />
+      </View>
+      <View style={[styles.punta, { borderTopColor: color }]} />
+    </View>
+  );
+}
+
+/**
+ * Pin fijo en el centro de la pantalla (RF-003, RF-004): el mapa se mueve por
+ * debajo y el punto elegido es lo que quede bajo la punta. Es una View normal y
+ * no un marcador del mapa para que no se mueva con el.
+ */
+export function PinCentrado({ color }: { color: string }) {
   return (
     <View style={styles.centro} pointerEvents="none">
       {/* Subimos medio alto del pin para que la punta, y no el medio del
           dibujo, caiga justo en el centro del mapa. */}
-      <View style={[styles.pin, { transform: [{ translateY: -ALTO / 2 }] }]}>
-        <View style={styles.cabeza}>
-          <View style={styles.nucleo} />
-        </View>
-        <View style={styles.punta} />
+      <View style={{ transform: [{ translateY: -ALTO / 2 }] }}>
+        <Forma color={color} />
       </View>
+    </View>
+  );
+}
+
+/**
+ * Pin anclado a una coordenada del mapa, ya proyectada a pantalla con
+ * mapRef.project() (en dp, la misma unidad que left y top). La punta queda
+ * sobre la coordenada.
+ */
+export function PinAnclado({
+  color,
+  posicion,
+}: {
+  color: string;
+  posicion: Pantalla;
+}) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.anclado,
+        { left: posicion.x - CABEZA / 2, top: posicion.y - ALTO },
+      ]}
+    >
+      <Forma color={color} />
+    </View>
+  );
+}
+
+/** Pin pequeno para usar como icono de un boton. */
+export function IconoPin({ color }: { color: string }) {
+  return (
+    <View style={{ transform: [{ scale: 0.85 }] }}>
+      <Forma color={color} />
     </View>
   );
 }
@@ -35,8 +83,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pin: {
+  anclado: {
+    position: 'absolute',
+  },
+  forma: {
     alignItems: 'center',
+    width: CABEZA,
     height: ALTO,
   },
   cabeza: {
@@ -52,7 +104,6 @@ const styles = StyleSheet.create({
     width: NUCLEO,
     height: NUCLEO,
     borderRadius: NUCLEO / 2,
-    backgroundColor: COLOR,
   },
   punta: {
     marginTop: -PUNTA_SOLAPE,
@@ -61,6 +112,5 @@ const styles = StyleSheet.create({
     borderTopWidth: PUNTA_ALTO,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
-    borderTopColor: COLOR,
   },
 });

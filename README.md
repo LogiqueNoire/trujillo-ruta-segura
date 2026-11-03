@@ -90,3 +90,11 @@ Si cambias el código, vuelve a correr el `robocopy` antes de compilar. Si cambi
 npx eas-cli login
 npx eas-cli build --platform android --profile preview
 ```
+
+## Buscador de destinos
+
+El buscador funciona sin internet con un índice generado del mismo mapa offline (`assets/maps/trujillo.mbtiles`): calles, avenidas, lugares y zonas con nombre, en `src/data/lugares.json`. Si cambias el mbtiles, o la lista de destinos principales dentro del script, regénéralo:
+
+```bash
+python scripts/generar-lugares.py
+```

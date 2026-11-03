@@ -51,3 +51,42 @@ npx expo run:android
 adb reverse tcp:8081 tcp:8081
 npx expo start --dev-client --localhost
 ```
+
+## Generar APK para instalar en el celular (release)
+
+No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+
+> **Importante:** la ruta del proyecto **no debe tener espacios**. Con `trujillo rutas seguras` el build de CMake/ninja falla con `ninja: error: manifest 'build.ninja' still dirty after 100 tries`. Compila desde una ruta sin espacios (por ejemplo `C:\trs`) o renombra la carpeta a `trujillo-rutas-seguras`.
+
+`npx expo run:android --variant release` no sirve aquí: además de compilar intenta instalar en un dispositivo y falla si no hay uno conectado.
+
+Si el proyecto está en una ruta con espacios, copiarlo a `C:\trs` (PowerShell):
+
+```powershell
+$src = "C:\Users\leand\workspace\trujillo rutas seguras\trujillo-expo"
+robocopy $src "C:\trs" /E /NFL /NDL /NJH /NJS /NP /XD "$src\.git" "$src\android\build" "$src\android\app\build" "$src\android\.gradle" ".cxx" /XF "*.apk"
+```
+
+Compilar (solo arm64, ~65 MB; sirve para casi cualquier celular reciente):
+
+```powershell
+cd C:\trs\android
+.\gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+Para un APK que funcione en todas las arquitecturas (~158 MB), omitir `-PreactNativeArchitectures`:
+
+```powershell
+.\gradlew assembleRelease
+```
+
+Pasar el APK al celular (USB, Drive, WhatsApp), abrirlo y permitir "instalar apps de orígenes desconocidos". El build release se firma con la keystore de debug: sirve para instalar, no para publicar en Play Store.
+
+Si cambias el código, vuelve a correr el `robocopy` antes de compilar. Si cambias dependencias nativas, ejecuta antes `npx expo prebuild --clean` en el proyecto original.
+
+### Alternativa: EAS (nube, requiere cuenta de Expo)
+
+```bash
+npx eas-cli login
+npx eas-cli build --platform android --profile preview
+```

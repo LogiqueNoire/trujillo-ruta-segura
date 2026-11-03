@@ -36,3 +36,9 @@ export function distanciaM(a: Punto, b: Punto): number {
     Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
+
+// "850 m" por debajo del kilometro, "2,4 km" por encima.
+export function formatearDistancia(metros: number): string {
+  if (metros < 1000) return `${Math.max(10, Math.round(metros / 10) * 10)} m`;
+  return `${(metros / 1000).toFixed(1).replace('.', ',')} km`;
+}

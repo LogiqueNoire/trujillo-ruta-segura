@@ -10,8 +10,9 @@ import {
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { NativeSyntheticEvent } from 'react-native';
+import type { LayoutChangeEvent, NativeSyntheticEvent } from 'react-native';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
 import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
@@ -26,12 +27,12 @@ import {
   type Punto,
 } from '@/utils/geo';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
-import { Buscador } from './Buscador';
+import { IconoLupa, IconoNavegar, PinMini } from './Iconos';
 import { styles } from './MapaScreen.styles';
+import { type Campo, PanelBusqueda } from './PanelBusqueda';
 import {
   COLOR_DESTINO,
   COLOR_SALIDA,
-  IconoPin,
   PinAnclado,
   PinCentrado,
 } from './Pin';
@@ -52,8 +53,16 @@ const INICIO = {
 // fondo vacio: el mbtiles solo cubre Trujillo.
 const ZOOM_MINIMO = 10;
 
-// Zoom al llevar el mapa a un destino elegido en el buscador.
+// Zoom al llevar el mapa a un sitio elegido en el buscador.
 const ZOOM_DESTINO = 16;
+
+// Capas del estilo con el nombre de las calles; el nombre bajo el pin sale de
+// ellas, asi que funciona sin conexion.
+const CAPAS_NOMBRE_CALLE = ['road-label-minor', 'road-label-major'];
+// Radio (dp) alrededor del pin donde se busca el nombre de la calle.
+const RADIO_NOMBRE = 70;
+const NOMBRE_SIN_CALLE = 'Punto en el mapa';
+const NOMBRE_UBICACION = 'Mi ubicación';
 
 // Si el punto de salida esta a menos de esto de la ubicacion, se considera que
 // coinciden y no se ofrece el boton para usar la ubicacion.
@@ -114,6 +123,20 @@ export default function MapaScreen({
   const [calculando, setCalculando] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
   const [errorRuta, setErrorRuta] = useState<string | null>(null);
+
+  // Panel de busqueda abierto y el campo (De o A) que tiene el foco.
+  const [panel, setPanel] = useState<Campo | null>(null);
+  // Nombre del sitio bajo el pin centrado, y de la salida y el destino ya
+  // fijados.
+  const [nombreCentro, setNombreCentro] = useState<string | null>(null);
+  const [nombreSalida, setNombreSalida] = useState('');
+  const [nombreDestino, setNombreDestino] = useState('');
+  // Nombre elegido en el buscador: manda sobre la calle que haya bajo el pin
+  // hasta que el usuario mueva el mapa a mano.
+  const nombreElegido = useRef<string | null>(null);
+  const consultaNombre = useRef(0);
+  const tamanoMapa = useRef<{ w: number; h: number } | null>(null);
+  const insets = useSafeAreaInsets();
 
   const cameraRef = useRef<CameraRef>(null);
   const mapRef = useRef<MapRef>(null);
@@ -190,6 +213,57 @@ export default function MapaScreen({
     reproyectar();
   }, [modo, reproyectar]);
 
+  // Busca el nombre de la calle bajo el pin entre las etiquetas dibujadas
+  // alrededor del centro del mapa. Es una ayuda: si no hay ninguna cerca, el pin
+  // se llama "Punto en el mapa".
+  const consultarNombre = useCallback(async () => {
+    if (nombreElegido.current) {
+      setNombreCentro(nombreElegido.current);
+      return;
+    }
+    const mapa = mapRef.current;
+    const t = tamanoMapa.current;
+    if (!mapa || !t) return;
+    const id = ++consultaNombre.current;
+    const cx = t.w / 2;
+    const cy = t.h / 2;
+    try {
+      const features = await mapa.queryRenderedFeatures(
+        [
+          [cx - RADIO_NOMBRE, cy - RADIO_NOMBRE],
+          [cx + RADIO_NOMBRE, cy + RADIO_NOMBRE],
+        ],
+        { layers: CAPAS_NOMBRE_CALLE },
+      );
+      // Un gesto mas reciente ya pidio otro nombre: este llego tarde.
+      if (id !== consultaNombre.current) return;
+      // La calle mas repetida entre las etiquetas es la que mas pesa en la zona.
+      const cuenta = new globalThis.Map<string, number>();
+      for (const f of features) {
+        const n = f.properties?.name;
+        if (typeof n === 'string' && n) cuenta.set(n, (cuenta.get(n) ?? 0) + 1);
+      }
+      let mejor: string | null = null;
+      let veces = 0;
+      for (const [n, c] of cuenta) {
+        if (c > veces) {
+          mejor = n;
+          veces = c;
+        }
+      }
+      setNombreCentro(mejor);
+    } catch (e) {
+      console.log('[mapa] no se pudo leer el nombre de la calle', e);
+      if (id === consultaNombre.current) setNombreCentro(null);
+    }
+  }, []);
+
+  // Fija el nombre del pin centrado (lo que el usuario eligio en el buscador).
+  const nombrarCentro = (nombre: string) => {
+    nombreElegido.current = nombre;
+    setNombreCentro(nombre);
+  };
+
   // La camara se mueve: el centro del mapa es el punto que se esta eligiendo.
   // Corre a cada frame, asi que solo toca refs; el state se fija al terminar.
   const alMoverCamara = (e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
@@ -200,7 +274,11 @@ export default function MapaScreen({
       // el punto elegido nunca quede fuera aunque el centro llegue un poco
       // pasado el borde.
       centroRef.current = ajustarALimites({ lat, lon });
-      if (userInteraction) usuarioMovio.current = true;
+      if (userInteraction) {
+        usuarioMovio.current = true;
+        // Si mueve el mapa a mano, el nombre elegido ya no describe el pin.
+        nombreElegido.current = null;
+      }
     }
     reproyectar();
   };
@@ -208,12 +286,30 @@ export default function MapaScreen({
   const alTerminarCamara = () => {
     setCentro(centroRef.current);
     reproyectar();
+    consultarNombre();
   };
 
-  // Lleva la salida a la ubicacion actual moviendo el mapa hasta ella.
+  const alMedirMapa = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    tamanoMapa.current = { w: width, h: height };
+  };
+
+  // Nombre del sitio bajo el pin centrado. Si esta sobre el usuario, es "Mi
+  // ubicación".
+  const nombrePin =
+    ubicacion && distanciaM(centro, ubicacion) < COINCIDE_M
+      ? NOMBRE_UBICACION
+      : (nombreCentro ?? NOMBRE_SIN_CALLE);
+
+  // Lleva el pin de salida a la ubicacion actual moviendo el mapa hasta ella.
+  // Sin ubicacion, vuelve a pedir el acceso al GPS.
   const usarMiUbicacion = () => {
-    if (!ubicacion) return;
+    if (!ubicacion) {
+      reintentar();
+      return;
+    }
     usuarioMovio.current = true;
+    nombrarCentro(NOMBRE_UBICACION);
     irA(ubicacion);
   };
 
@@ -223,9 +319,18 @@ export default function MapaScreen({
     const fija = centroRef.current;
     salidaRef.current = fija;
     setSalida(fija);
+    setNombreSalida(nombrePin);
     setPantalla(SIN_PROYECCION);
     setErrorRuta(null);
     setModo('destino');
+  };
+
+  // Cambia la salida ya fijada por otro punto, sin mover el mapa.
+  const fijarSalidaEn = (punto: Punto, nombre: string) => {
+    salidaRef.current = punto;
+    setSalida(punto);
+    setNombreSalida(nombre);
+    reproyectar();
   };
 
   // Vuelve a mover la salida, dejando el pin donde estaba fijada.
@@ -236,6 +341,7 @@ export default function MapaScreen({
     setPantalla(SIN_PROYECCION);
     setErrorRuta(null);
     setModo('salida');
+    nombrarCentro(nombreSalida);
     irA(salida);
   };
 
@@ -247,6 +353,7 @@ export default function MapaScreen({
     setRuta(null);
     setErrorRuta(null);
     setModo('destino');
+    nombrarCentro(nombreDestino);
     irA(destinoFijo);
   };
 
@@ -255,23 +362,53 @@ export default function MapaScreen({
     destinoFijoRef.current = null;
     setSalida(null);
     setDestinoFijo(null);
+    setNombreSalida('');
+    setNombreDestino('');
     setPantalla(SIN_PROYECCION);
     setRuta(null);
     setErrorRuta(null);
     setModo('salida');
   };
 
-  // El usuario elige una sugerencia del buscador: se guarda y el mapa va hasta
-  // ella, con lo que el pin centrado queda en ese destino.
-  const elegirDeBuscador = (lugar: Lugar) => {
-    if (modo !== 'destino') return;
+  // El usuario elige una sugerencia en el panel de busqueda. En A, el mapa va
+  // hasta ella y el pin centrado queda en ese destino (si aun no habia fijado
+  // la salida, se fija donde estaba el pin). En De, la salida pasa a ese sitio.
+  const elegirDeBuscador = (campo: Campo, lugar: Lugar) => {
+    if (modo === 'ruta') return;
     const punto = { lat: lugar.lat, lon: lugar.lon };
     // El indice ya solo trae sitios de Trujillo; esto es una red de seguridad.
     if (!dentroDeTrujillo(punto)) return;
-    guardar(lugar);
+    setPanel(null);
     setErrorRuta(null);
     usuarioMovio.current = true;
-    irA(punto, ZOOM_DESTINO);
+
+    if (campo === 'a') {
+      guardar(lugar);
+      if (modo === 'salida') establecerDestino();
+      nombrarCentro(lugar.n);
+      irA(punto, ZOOM_DESTINO);
+    } else if (modo === 'salida') {
+      nombrarCentro(lugar.n);
+      irA(punto, ZOOM_DESTINO);
+    } else {
+      fijarSalidaEn(punto, lugar.n);
+    }
+  };
+
+  const elegirMiUbicacion = () => {
+    if (!ubicacion || modo === 'ruta') return;
+    setPanel(null);
+    setErrorRuta(null);
+    if (modo === 'salida') usarMiUbicacion();
+    else fijarSalidaEn(ubicacion, NOMBRE_UBICACION);
+  };
+
+  // "Elegir en el mapa": se cierra el panel y el pin centrado pasa a ser el del
+  // campo elegido.
+  const elegirEnMapa = (campo: Campo) => {
+    setPanel(null);
+    if (campo === 'a' && modo === 'salida') establecerDestino();
+    if (campo === 'de' && modo === 'destino') cambiarSalida();
   };
 
   const calcular = () => {
@@ -290,6 +427,7 @@ export default function MapaScreen({
         if (onConfirmar) await onConfirmar(meta, respuesta);
         destinoFijoRef.current = meta;
         setDestinoFijo(meta);
+        setNombreDestino(nombrePin);
         setRuta(respuesta);
         setPantalla(SIN_PROYECCION);
         setModo('ruta');
@@ -322,7 +460,7 @@ export default function MapaScreen({
   const origen = salida ?? centro;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={alMedirMapa}>
       <Map
         ref={mapRef}
         style={styles.map}
@@ -331,6 +469,9 @@ export default function MapaScreen({
         attribution={true}
         onRegionIsChanging={alMoverCamara}
         onRegionDidChange={alTerminarCamara}
+        // Las etiquetas de las calles se colocan cuando el mapa termina de
+        // dibujarse, un poco despues de que la camara se detiene.
+        onDidFinishRenderingMapFully={consultarNombre}
       >
         {/* maxBounds impide llevar el centro del mapa, y con el la salida y el
             destino, fuera de la ciudad (RF-003, RF-004). */}
@@ -442,8 +583,12 @@ export default function MapaScreen({
         mientras el panel de bienvenida de index.tsx esta montado encima. Se debe
         a ese panel, no a estas vistas.
       */}
-      {modo === 'salida' && <PinCentrado color={COLOR_SALIDA} />}
-      {modo === 'destino' && <PinCentrado color={COLOR_DESTINO} />}
+      {modo === 'salida' && (
+        <PinCentrado color={COLOR_SALIDA} etiqueta={nombrePin} />
+      )}
+      {modo === 'destino' && (
+        <PinCentrado color={COLOR_DESTINO} etiqueta={nombrePin} />
+      )}
       {modo !== 'salida' && pantalla.salida && (
         <PinAnclado color={COLOR_SALIDA} posicion={pantalla.salida} />
       )}
@@ -451,132 +596,202 @@ export default function MapaScreen({
         <PinAnclado color={COLOR_DESTINO} posicion={pantalla.destino} />
       )}
 
-      <View style={styles.barraSuperior} pointerEvents="box-none">
-        {modo === 'destino' && (
-          <Buscador recientes={recientes} onSeleccionar={elegirDeBuscador} />
-        )}
-
-        {modo === 'salida' &&
-          (estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
-            <View style={styles.avisoGpsCaja}>
+      {/* Aviso rojo cuando no hay ubicacion. Pulsarlo vuelve a pedir el acceso
+          (permiso o dialogo para encender el GPS). No es obligatorio: el mapa
+          sigue usable y la salida queda donde el usuario la ponga. */}
+      {modo === 'salida' &&
+        (estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
+          <View
+            style={[styles.barraSuperior, { paddingTop: insets.top + 8 }]}
+            pointerEvents="box-none"
+          >
+            <Pressable
+              style={styles.avisoGps}
+              onPress={reintentar}
+              accessibilityRole="button"
+              accessibilityLabel="No pudimos encontrarte. Pulsa para acceder a tu ubicación"
+            >
+              <Text style={styles.avisoGpsTitulo}>No pudimos encontrarte</Text>
               <Text style={styles.avisoGpsTexto}>
                 {estadoGps === 'gps-apagado'
-                  ? 'El GPS está apagado. Actívalo para ver tu ubicación (opcional).'
-                  : 'Sin permiso de ubicación. Puedes seguir usando el mapa.'}
-              </Text>
-              <Pressable style={styles.avisoGpsBoton} onPress={reintentar}>
-                <Text style={styles.avisoGpsBotonTexto}>
-                  {estadoGps === 'gps-apagado' ? 'Activar GPS' : 'Permitir'}
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-        {modo === 'salida' &&
-          ubicacion &&
-          distanciaM(origen, ubicacion) > COINCIDE_M && (
-            <Pressable style={styles.botonUbicacion} onPress={usarMiUbicacion}>
-              <Text style={styles.botonUbicacionTexto}>
-                Usar mi ubicación como salida
+                  ? 'Pulsa para acceder a tu ubicación'
+                  : 'Pulsa para permitir el acceso a tu ubicación'}
               </Text>
             </Pressable>
-          )}
+          </View>
+        )}
+
+      <View
+        style={[
+          styles.zonaInferior,
+          { paddingBottom: modo === 'salida' ? insets.bottom + 16 : 0 },
+        ]}
+        pointerEvents="box-none"
+      >
+        {modo === 'salida' && (
+          <>
+            <View style={styles.filaAcciones}>
+              <Pressable
+                style={styles.botonConfirmar}
+                onPress={establecerDestino}
+                accessibilityRole="button"
+                accessibilityLabel="Confirmar punto de salida"
+              >
+                <Text style={styles.botonConfirmarTexto}>Confirmar salida</Text>
+              </Pressable>
+              <Pressable
+                style={styles.botonUbicacion}
+                onPress={usarMiUbicacion}
+                accessibilityRole="button"
+                accessibilityLabel="Ir a mi ubicación"
+              >
+                <IconoNavegar color={ubicacion ? CELESTE : '#9AA0A6'} />
+              </Pressable>
+            </View>
+            <Pressable
+              style={styles.barraBusqueda}
+              onPress={() => setPanel('a')}
+              accessibilityRole="search"
+              accessibilityLabel="Buscar destino"
+            >
+              <IconoLupa color="#2B3039" />
+              <Text style={styles.barraBusquedaTexto}>¿A dónde deseas ir?</Text>
+            </Pressable>
+          </>
+        )}
+
+        {modo === 'destino' && (
+          <View style={styles.tarjeta}>
+            <View style={styles.tarjetaCaja}>
+              <View style={styles.puntos}>
+                <Pressable
+                  style={styles.punto}
+                  onPress={() => setPanel('de')}
+                  disabled={calculando}
+                  accessibilityLabel={`Salida: ${nombreSalida}. Pulsa para cambiar`}
+                >
+                  <PinMini color={COLOR_SALIDA} />
+                  <View style={styles.puntoTextos}>
+                    <Text style={styles.puntoEtiqueta}>De</Text>
+                    <Text style={styles.puntoNombre} numberOfLines={1}>
+                      {nombreSalida}
+                    </Text>
+                  </View>
+                  <Text style={styles.puntoCambiar}>Cambiar</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.punto}
+                  onPress={() => setPanel('a')}
+                  disabled={calculando}
+                  accessibilityLabel={`Destino: ${nombrePin}. Pulsa para buscar otro`}
+                >
+                  <PinMini color={COLOR_DESTINO} />
+                  <View style={styles.puntoTextos}>
+                    <Text style={styles.puntoEtiqueta}>A</Text>
+                    <Text style={styles.puntoNombre} numberOfLines={1}>
+                      {nombrePin}
+                    </Text>
+                  </View>
+                  <IconoLupa color="#2F6FEB" size={18} />
+                </Pressable>
+              </View>
+
+              <Text style={styles.tarjetaCoordenadas}>
+                Mueve el mapa para ajustar el destino, o búscalo con la lupa.
+              </Text>
+
+              {errorRuta ? (
+                <Text style={styles.errorTexto}>{errorRuta}</Text>
+              ) : null}
+
+              <View style={styles.acciones}>
+                <Pressable
+                  style={styles.botonSecundario}
+                  onPress={cambiarSalida}
+                  disabled={calculando}
+                >
+                  <Text style={styles.botonTextoSecundario}>Mover salida</Text>
+                </Pressable>
+
+                <Pressable
+                  style={styles.botonPrimario}
+                  onPress={calcular}
+                  disabled={calculando}
+                >
+                  {calculando ? (
+                    <View style={styles.cargando}>
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <Text style={styles.botonTextoPrimario}>Calculando</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.botonTextoPrimario}>
+                      Calcular ruta segura
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {modo === 'ruta' && ruta && (
+          <View style={styles.tarjeta}>
+            <View style={styles.tarjetaCaja}>
+              <Text style={styles.tarjetaTitulo}>¡Ruta calculada!</Text>
+              <Text style={styles.trayecto} numberOfLines={1}>
+                {nombreSalida} → {nombreDestino}
+              </Text>
+              <Text style={styles.tarjetaCoordenadas}>
+                Turno {ruta.turno_texto}
+              </Text>
+
+              <View style={styles.resumenCaja}>
+                <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
+                {segura ? (
+                  <Text style={styles.detalleTexto}>
+                    Segura · {segura.distancia_texto} · {segura.tiempo_texto}
+                  </Text>
+                ) : null}
+                {corta && !ruta.comparacion.mismo_camino ? (
+                  <Text style={styles.detalleSecundario}>
+                    Corta · {corta.distancia_texto} · {corta.tiempo_texto}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View style={styles.acciones}>
+                <Pressable
+                  style={styles.botonSecundario}
+                  onPress={cambiarDestino}
+                >
+                  <Text style={styles.botonTextoSecundario}>Cambiar destino</Text>
+                </Pressable>
+
+                <Pressable
+                  style={[styles.botonPrimario, styles.botonPrimarioListo]}
+                  onPress={nuevaRuta}
+                >
+                  <Text style={styles.botonTextoPrimario}>Nueva ruta</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
       </View>
 
-      {/* Boton (icono) para establecer el punto de destino (RF-004). */}
-      {modo === 'salida' && (
-        <Pressable
-          style={styles.botonDestino}
-          onPress={establecerDestino}
-          accessibilityRole="button"
-          accessibilityLabel="Establecer punto de destino"
-        >
-          <IconoPin color={COLOR_DESTINO} />
-        </Pressable>
-      )}
-
-      {modo === 'destino' && (
-        <View style={styles.tarjeta} pointerEvents="box-none">
-          <View style={styles.tarjetaCaja}>
-            <Text style={styles.tarjetaTitulo}>Elige el punto de destino</Text>
-            <Text style={styles.tarjetaCoordenadas}>
-              Mueve el mapa o usa el buscador. Salida:{' '}
-              {origen.lat.toFixed(5)}, {origen.lon.toFixed(5)}
-            </Text>
-            <Text style={styles.tarjetaCoordenadas}>
-              Destino: {centro.lat.toFixed(5)}, {centro.lon.toFixed(5)}
-            </Text>
-
-            {errorRuta ? (
-              <Text style={styles.errorTexto}>{errorRuta}</Text>
-            ) : null}
-
-            <View style={styles.acciones}>
-              <Pressable
-                style={styles.botonSecundario}
-                onPress={cambiarSalida}
-                disabled={calculando}
-              >
-                <Text style={styles.botonTextoSecundario}>Cambiar salida</Text>
-              </Pressable>
-
-              <Pressable
-                style={styles.botonPrimario}
-                onPress={calcular}
-                disabled={calculando}
-              >
-                {calculando ? (
-                  <View style={styles.cargando}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.botonTextoPrimario}>Calculando</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.botonTextoPrimario}>
-                    Calcular ruta segura
-                  </Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      )}
-
-      {modo === 'ruta' && ruta && (
-        <View style={styles.tarjeta} pointerEvents="box-none">
-          <View style={styles.tarjetaCaja}>
-            <Text style={styles.tarjetaTitulo}>¡Ruta calculada!</Text>
-            <Text style={styles.tarjetaCoordenadas}>
-              Turno {ruta.turno_texto}
-            </Text>
-
-            <View style={styles.resumenCaja}>
-              <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
-              {segura ? (
-                <Text style={styles.detalleTexto}>
-                  Segura · {segura.distancia_texto} · {segura.tiempo_texto}
-                </Text>
-              ) : null}
-              {corta && !ruta.comparacion.mismo_camino ? (
-                <Text style={styles.detalleSecundario}>
-                  Corta · {corta.distancia_texto} · {corta.tiempo_texto}
-                </Text>
-              ) : null}
-            </View>
-
-            <View style={styles.acciones}>
-              <Pressable style={styles.botonSecundario} onPress={cambiarDestino}>
-                <Text style={styles.botonTextoSecundario}>Cambiar destino</Text>
-              </Pressable>
-
-              <Pressable
-                style={[styles.botonPrimario, styles.botonPrimarioListo]}
-                onPress={nuevaRuta}
-              >
-                <Text style={styles.botonTextoPrimario}>Nueva ruta</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
+      {panel && modo !== 'ruta' && (
+        <PanelBusqueda
+          campoInicial={panel}
+          textoDe={modo === 'destino' ? nombreSalida : nombrePin}
+          textoA={modo === 'destino' ? nombrePin : ''}
+          origen={origen}
+          ubicacion={ubicacion}
+          recientes={recientes}
+          onElegir={elegirDeBuscador}
+          onMiUbicacion={elegirMiUbicacion}
+          onEnMapa={elegirEnMapa}
+          onCerrar={() => setPanel(null)}
+        />
       )}
     </View>
   );

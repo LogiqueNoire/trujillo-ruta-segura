@@ -60,6 +60,10 @@ No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/ap
 
 `npx expo run:android --variant release` no sirve aquí: además de compilar intenta instalar en un dispositivo y falla si no hay uno conectado.
 
+```powershell
+npx expo prebuild --platform android --no-install
+```
+
 Si el proyecto está en una ruta con espacios, copiarlo a `C:\trs` (PowerShell):
 
 ```powershell
@@ -98,3 +102,5 @@ El buscador funciona sin internet con un índice generado del mismo mapa offline
 ```bash
 python scripts/generar-lugares.py
 ```
+
+La barra «¿A dónde deseas ir?» abre un panel con los campos **De** y **A**; cada resultado muestra su distancia desde el punto de salida. El nombre sobre el pin sale de las etiquetas de calles del propio mapa (sin internet); el índice no tiene numeración de predios, así que no se muestra el número de puerta.

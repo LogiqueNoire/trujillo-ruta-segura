@@ -1,0 +1,38 @@
+export type Punto = { lat: number; lon: number };
+
+// Plaza de Armas de Trujillo. Punto de salida por defecto cuando no hay
+// ubicacion utilizable (RF-003).
+export const CENTRO_CIUDAD: Punto = { lat: -8.1116, lon: -79.0288 };
+
+// Extension del mapa offline: bounds de assets/maps/trujillo.mbtiles, en el
+// orden [oeste, sur, este, norte] que usa MapLibre. Fuera de aqui no hay mapa:
+// ni se muestra la ubicacion ni se puede elegir una salida.
+export const LIMITES_MAPA: [number, number, number, number] = [
+  -79.1233, -8.224, -78.685, -7.8528,
+];
+
+export function dentroDeTrujillo(p: Punto): boolean {
+  const [oeste, sur, este, norte] = LIMITES_MAPA;
+  return p.lon >= oeste && p.lon <= este && p.lat >= sur && p.lat <= norte;
+}
+
+// Lleva un punto al borde del mapa si se salio.
+export function ajustarALimites(p: Punto): Punto {
+  const [oeste, sur, este, norte] = LIMITES_MAPA;
+  return {
+    lat: Math.min(norte, Math.max(sur, p.lat)),
+    lon: Math.min(este, Math.max(oeste, p.lon)),
+  };
+}
+
+// Distancia en metros (haversine). Alcanza de sobra para distancias cortas.
+export function distanciaM(a: Punto, b: Punto): number {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}

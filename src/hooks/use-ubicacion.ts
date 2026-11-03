@@ -2,7 +2,7 @@ import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-export type Punto = { lat: number; lon: number };
+import type { Punto } from '@/utils/geo';
 
 // RF-002: la ubicacion se refresca cada 5 segundos.
 export const INTERVALO_UBICACION_MS = 5000;

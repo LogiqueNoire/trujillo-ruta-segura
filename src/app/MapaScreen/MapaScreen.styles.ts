@@ -27,15 +27,30 @@ export const styles = StyleSheet.create({
         position: 'absolute',
     },
 
-    // Aviso cuando el GPS esta apagado o sin permiso. No bloquea el mapa.
-    avisoGps: {
+    // Franja superior con el aviso de GPS y el boton de usar la ubicacion. No
+    // bloquea el mapa: solo sus hijos reciben toques.
+    barraSuperior: {
         position: 'absolute',
         left: 0,
         right: 0,
         top: 0,
         padding: 16,
+        gap: 8,
+        alignItems: 'flex-start',
+    },
+    botonUbicacion: {
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderRadius: 20,
+        backgroundColor: '#FFFFFF',
+        elevation: 6,
+    },
+    botonUbicacionTexto: {
+        fontWeight: '600',
+        color: '#1A1A1A',
     },
     avisoGpsCaja: {
+        alignSelf: 'stretch',
         backgroundColor: '#FFFFFF',
         borderRadius: 12,
         padding: 12,

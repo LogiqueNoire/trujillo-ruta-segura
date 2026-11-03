@@ -7,6 +7,7 @@ import {
   Map,
   type MapRef,
   StyleSpecification,
+  type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
 import type {
   PressEvent,
@@ -24,18 +25,36 @@ import {
 
 import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
 import { useUbicacion } from '@/hooks/use-ubicacion';
+import {
+  ajustarALimites,
+  CENTRO_CIUDAD,
+  dentroDeTrujillo,
+  distanciaM,
+  LIMITES_MAPA,
+  type Punto,
+} from '@/utils/geo';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
 import { ASA, styles } from './MapaScreen.styles';
+import { PinSalida } from './PinSalida';
 
 const style = trujilloStyle as StyleSpecification;
 
-// Trujillo: centro inicial mientras no haya ubicacion del usuario.
 // Celeste del punto de ubicacion actual (RF-002).
 const CELESTE = '#33B5E5';
 
-const INICIO = { center: [-79.025, -8.09] as [number, number], zoom: 12.5 };
+// Vista inicial: centro de la ciudad. Es tambien el punto de salida por defecto
+// cuando no hay ubicacion utilizable (RF-003).
+const INICIO = {
+  center: [CENTRO_CIUDAD.lon, CENTRO_CIUDAD.lat] as [number, number],
+  zoom: 15,
+};
 
-type Punto = { lat: number; lon: number };
+// Si el punto de salida esta a menos de esto de la ubicacion, se considera que
+// coinciden y no se ofrece el boton para usar la ubicacion.
+const COINCIDE_M = 20;
+// Mover la salida mas que esto respecto a la ruta calculada la deja obsoleta.
+const RUTA_OBSOLETA_M = 10;
+
 type Pantalla = { x: number; y: number };
 
 // Estados del boton confirmar. 'confirmado' solo se alcanza cuando la promesa
@@ -77,7 +96,22 @@ export default function MapaScreen({
   const cameraRef = useRef<CameraRef>(null);
   const mapRef = useRef<MapRef>(null);
   // Se refresca cada 5 s (RF-002).
-  const { estado: estadoGps, ubicacion, precision, reintentar } = useUbicacion();
+  const { estado: estadoGps, ubicacion: ubicacionGps, precision, reintentar } =
+    useUbicacion();
+  // Una ubicacion fuera del mapa de Trujillo se trata como si no hubiera GPS
+  // (RF-003): ni punto celeste ni centrado, y la salida queda en el centro.
+  const ubicacion =
+    ubicacionGps && dentroDeTrujillo(ubicacionGps) ? ubicacionGps : null;
+  // Punto de salida = centro del mapa, bajo el pin fijo de la pantalla. El ref
+  // sigue la camara en cada frame; el state se actualiza al terminar el gesto.
+  const [origen, setOrigen] = useState<Punto>(CENTRO_CIUDAD);
+  const origenRef = useRef<Punto>(CENTRO_CIUDAD);
+  // Salida con la que se pidio la ruta que se muestra (o se esta calculando).
+  const origenCalculado = useRef<Punto | null>(null);
+  // Identifica la peticion de ruta vigente; las respuestas viejas se descartan.
+  const peticion = useRef(0);
+  // El usuario ya movio el mapa a mano: el primer fix no debe quitarselo.
+  const usuarioMovio = useRef(false);
   // El centrado por GPS ocurre una sola vez, con el primer fix. Los siguientes
   // fixes solo mueven el punto celeste; mover la camara cada 5 s no deja usar
   // el mapa.
@@ -97,7 +131,7 @@ export default function MapaScreen({
     centrado.current = true;
     // Si el usuario ya toco el mapa, su eleccion manda. Centrar despues en el
     // GPS lo saca de pantalla sin avisar.
-    if (destinoRef.current) return;
+    if (destinoRef.current || usuarioMovio.current) return;
     cameraRef.current?.easeTo({
       center: [ubicacion.lon, ubicacion.lat],
       zoom: 15,
@@ -169,11 +203,56 @@ export default function MapaScreen({
   // Mover el pin despues de confirmar invalida la confirmacion, asi que el
   // boton vuelve a su estado inicial.
   const moverDestino = (p: Punto) => {
+    peticion.current++;
+    origenCalculado.current = null;
     destinoRef.current = p;
     setDestino(p);
     setRuta(null);
     setErrorRuta(null);
     setEstado((e) => (e === 'confirmado' ? 'inactivo' : e));
+  };
+
+  // La camara se mueve: el centro del mapa es el nuevo punto de salida. Corre a
+  // cada frame, asi que solo toca refs; el state se fija al terminar el gesto.
+  const alMoverCamara = (e: NativeSyntheticEvent<ViewStateChangeEvent>) => {
+    const { center, userInteraction } = e.nativeEvent;
+    const [lon, lat] = center;
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      // maxBounds ya lo impide en el mapa; esto garantiza que la salida nunca
+      // quede fuera aunque el centro llegue un poco pasado el borde.
+      origenRef.current = ajustarALimites({ lat, lon });
+      if (userInteraction) usuarioMovio.current = true;
+
+      // Una salida distinta deja obsoleta la ruta ya calculada (o en curso).
+      const calculado = origenCalculado.current;
+      if (calculado && distanciaM(calculado, origenRef.current) > RUTA_OBSOLETA_M) {
+        peticion.current++;
+        origenCalculado.current = null;
+        setRuta(null);
+        setErrorRuta(null);
+        setEstado('inactivo');
+      }
+    }
+    reproyectar();
+  };
+
+  const alTerminarCamara = () => {
+    setOrigen(origenRef.current);
+    // El zoom pudo cambiar con el gesto, y con el la escala del arrastre.
+    calibrar();
+    reproyectar();
+  };
+
+  // Lleva la salida a la ubicacion actual moviendo el mapa hasta ella.
+  const usarMiUbicacion = () => {
+    if (!ubicacion) return;
+    usuarioMovio.current = true;
+    origenRef.current = ubicacion;
+    setOrigen(ubicacion);
+    cameraRef.current?.easeTo({
+      center: [ubicacion.lon, ubicacion.lat],
+      duration: 600,
+    });
   };
 
   // onPress tambien dispara al tocar un Marker, asi que si ya hay destino
@@ -260,34 +339,41 @@ export default function MapaScreen({
 
   const confirmar = () => {
     if (!destino || estado !== 'inactivo') return;
-    if (!ubicacion) {
-      setErrorRuta('Activa el GPS para usar tu ubicación como origen.');
-      return;
-    }
 
+    const salida = origenRef.current;
+    const mia = ++peticion.current;
+    origenCalculado.current = salida;
     setEstado('cargando');
     setErrorRuta(null);
 
-    const trabajo = calcularRuta(ubicacion, destino).then(async (respuesta) => {
+    const trabajo = calcularRuta(salida, destino).then(async (respuesta) => {
+      // Si la salida o el destino cambiaron mientras tanto, esta respuesta ya
+      // no corresponde a lo que hay en pantalla.
+      if (mia !== peticion.current) return;
       setRuta(respuesta);
       if (onConfirmar) await onConfirmar(destino, respuesta);
-      return respuesta;
     });
 
     trabajo.then(
-      () => setEstado('confirmado'),
+      () => {
+        if (mia === peticion.current) setEstado('confirmado');
+      },
       (e) => {
+        if (mia !== peticion.current) return;
         const mensaje =
           e instanceof Error ? e.message : 'No se pudo calcular la ruta';
         console.log('[destino] fallo al confirmar', e);
         setErrorRuta(mensaje);
         setRuta(null);
+        origenCalculado.current = null;
         setEstado('inactivo');
       },
     );
   };
 
   const limpiar = () => {
+    peticion.current++;
+    origenCalculado.current = null;
     destinoRef.current = null;
     ultimaProyeccion.current = null;
     setPantalla(null);
@@ -309,9 +395,16 @@ export default function MapaScreen({
         logo={false}
         attribution={true}
         onPress={elegirDestino}
-        onRegionIsChanging={reproyectar}
+        onRegionIsChanging={alMoverCamara}
+        onRegionDidChange={alTerminarCamara}
       >
-        <Camera ref={cameraRef} initialViewState={INICIO} />
+        {/* maxBounds impide llevar el centro del mapa, y con el la salida,
+            fuera de la ciudad (RF-003). */}
+        <Camera
+          ref={cameraRef}
+          initialViewState={INICIO}
+          maxBounds={LIMITES_MAPA}
+        />
 
         {ubicacion && (
           // Punto celeste de la ubicacion actual. animated interpola entre
@@ -400,6 +493,8 @@ export default function MapaScreen({
         )}
       </Map>
 
+      <PinSalida />
+
       {/*
         El pin es una View normal de RN posicionada con mapRef.project(), no un
         Marker. Se hizo asi porque en Android v11 las dos alternativas fallan:
@@ -417,8 +512,8 @@ export default function MapaScreen({
         index.tsx esta montado encima y lo tapa. Se debe a ese panel, no a estas
         vistas.
       */}
-      {(estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
-        <View style={styles.avisoGps} pointerEvents="box-none">
+      <View style={styles.barraSuperior} pointerEvents="box-none">
+        {(estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
           <View style={styles.avisoGpsCaja}>
             <Text style={styles.avisoGpsTexto}>
               {estadoGps === 'gps-apagado'
@@ -431,8 +526,16 @@ export default function MapaScreen({
               </Text>
             </Pressable>
           </View>
-        </View>
-      )}
+        )}
+
+        {ubicacion && distanciaM(origen, ubicacion) > COINCIDE_M && (
+          <Pressable style={styles.botonUbicacion} onPress={usarMiUbicacion}>
+            <Text style={styles.botonUbicacionTexto}>
+              Usar mi ubicación como salida
+            </Text>
+          </Pressable>
+        )}
+      </View>
 
       {destino && pantalla && (
         <>
@@ -505,6 +608,9 @@ export default function MapaScreen({
                 : estado === 'confirmado'
                   ? '¡Ruta calculada!'
                   : 'Destino seleccionado'}
+            </Text>
+            <Text style={styles.tarjetaCoordenadas}>
+              Salida: {origen.lat.toFixed(5)}, {origen.lon.toFixed(5)}
             </Text>
             <Text style={styles.tarjetaCoordenadas}>
               Destino: {destino.lat.toFixed(5)}, {destino.lon.toFixed(5)} {ruta ? (<>  |   Turno {ruta.turno_texto}</>) : null}

@@ -91,6 +91,27 @@ export function useUbicacion() {
   useEffect(() => {
     iniciar({ preguntar: true });
 
+    // El GPS se puede apagar o encender con la app abierta (por ejemplo desde
+    // los ajustes rapidos), y la suscripcion no avisa. Cada 5 s revisamos: si se
+    // apago, quitamos el punto y mostramos el aviso; si estaba apagado y ya hay
+    // GPS, retomamos sin mostrar dialogos.
+    const revision = setInterval(async () => {
+      try {
+        if (!suscripcion.current) {
+          iniciar({ preguntar: false });
+          return;
+        }
+        if (!(await Location.hasServicesEnabledAsync())) {
+          detener();
+          setUbicacion(null);
+          setPrecision(null);
+          setEstado('gps-apagado');
+        }
+      } catch (e) {
+        console.log('[gps] error al revisar el estado', e);
+      }
+    }, INTERVALO_UBICACION_MS);
+
     // Si el usuario activo el GPS desde ajustes y vuelve a la app, retomamos sin
     // volver a mostrarle dialogos.
     const sub = AppState.addEventListener('change', (s) => {
@@ -98,6 +119,7 @@ export function useUbicacion() {
     });
 
     return () => {
+      clearInterval(revision);
       sub.remove();
       detener();
     };

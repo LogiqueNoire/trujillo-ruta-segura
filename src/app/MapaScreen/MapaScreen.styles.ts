@@ -27,6 +27,37 @@ export const styles = StyleSheet.create({
         position: 'absolute',
     },
 
+    // Aviso cuando el GPS esta apagado o sin permiso. No bloquea el mapa.
+    avisoGps: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        top: 0,
+        padding: 16,
+    },
+    avisoGpsCaja: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        padding: 12,
+        gap: 8,
+        elevation: 6,
+    },
+    avisoGpsTexto: {
+        fontSize: 13,
+        color: '#1A1A1A',
+    },
+    avisoGpsBoton: {
+        alignSelf: 'flex-start',
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 10,
+        backgroundColor: '#33B5E5',
+    },
+    avisoGpsBotonTexto: {
+        fontWeight: '600',
+        color: '#FFFFFF',
+    },
+
     // Tarjeta de confirmacion sobre el mapa.
     tarjeta: {
         position: 'absolute',

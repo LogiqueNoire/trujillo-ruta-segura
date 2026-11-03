@@ -1,7 +1,7 @@
 {
   "version": 8,
   "name": "Trujillo Offline",
-  "glyphs": "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+  "glyphs": "asset://maps/glyphs/{fontstack}/{range}.pbf",
   "sources": {
     "trujillo": {
       "type": "vector",
@@ -157,7 +157,7 @@
         "symbol-spacing": 150,
         "text-field": "{name}",
         "text-font": [
-          "Noto Sans Regular"
+          "NotoSansRegular"
         ],
         "text-size": [
           "interpolate",
@@ -204,7 +204,7 @@
         "symbol-placement": "line",
         "text-field": "{name}",
         "text-font": [
-          "Noto Sans Bold"
+          "NotoSansBold"
         ],
         "text-size": [
           "interpolate",
@@ -241,7 +241,7 @@
       "layout": {
         "text-field": "{name}",
         "text-font": [
-          "Noto Sans Bold"
+          "NotoSansBold"
         ],
         "text-size": 11,
         "text-letter-spacing": 0.08,

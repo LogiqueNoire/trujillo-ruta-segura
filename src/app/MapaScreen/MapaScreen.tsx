@@ -1,13 +1,12 @@
-import * as Location from 'expo-location';
 import {
   Camera,
   type CameraRef,
   GeoJSONSource,
   Layer,
+  LayerAnnotation,
   Map,
   type MapRef,
   StyleSpecification,
-  UserLocation,
 } from '@maplibre/maplibre-react-native';
 import type {
   PressEvent,
@@ -24,12 +23,16 @@ import {
 } from 'react-native';
 
 import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
+import { useUbicacion } from '@/hooks/use-ubicacion';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
 import { ASA, styles } from './MapaScreen.styles';
 
 const style = trujilloStyle as StyleSpecification;
 
 // Trujillo: centro inicial mientras no haya ubicacion del usuario.
+// Celeste del punto de ubicacion actual (RF-002).
+const CELESTE = '#33B5E5';
+
 const INICIO = { center: [-79.025, -8.09] as [number, number], zoom: 12.5 };
 
 type Punto = { lat: number; lon: number };
@@ -65,7 +68,6 @@ export default function MapaScreen({
 }: {
   onConfirmar?: (destino: Punto, ruta: RespuestaRuta) => Promise<unknown> | unknown;
 }) {
-  const [permiso, setPermiso] = useState<Location.PermissionStatus | null>(null);
   const [destino, setDestino] = useState<Punto | null>(null);
   const [pantalla, setPantalla] = useState<Pantalla | null>(null);
   const [estado, setEstado] = useState<EstadoConfirmacion>('inactivo');
@@ -74,8 +76,12 @@ export default function MapaScreen({
   const [errorRuta, setErrorRuta] = useState<string | null>(null);
   const cameraRef = useRef<CameraRef>(null);
   const mapRef = useRef<MapRef>(null);
-  // Guardamos la ubicacion solo para disparar el centrado, no para renderizar.
-  const [ubicacion, setUbicacion] = useState<Punto | null>(null);
+  // Se refresca cada 5 s (RF-002).
+  const { estado: estadoGps, ubicacion, precision, reintentar } = useUbicacion();
+  // El centrado por GPS ocurre una sola vez, con el primer fix. Los siguientes
+  // fixes solo mueven el punto celeste; mover la camara cada 5 s no deja usar
+  // el mapa.
+  const centrado = useRef(false);
   // Ancla del arrastre en curso. Se lee dentro de los callbacks del PanResponder,
   // que se crean una sola vez, asi que va en un ref.
   const ancla = useRef<Punto | null>(null);
@@ -84,34 +90,11 @@ export default function MapaScreen({
   // Ultima posicion proyectada, para no setState en cada frame de la camara.
   const ultimaProyeccion = useRef<Pantalla | null>(null);
 
-  useEffect(() => {
-    let activo = true;
-
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (!activo) return;
-      setPermiso(status);
-      if (status !== 'granted') return;
-
-      const posicion = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      if (!activo) return;
-      setUbicacion({
-        lat: posicion.coords.latitude,
-        lon: posicion.coords.longitude,
-      });
-    })().catch((e) => console.log('[gps] error al obtener ubicacion', e));
-
-    return () => {
-      activo = false;
-    };
-  }, []);
-
   // Cuando llega la ubicacion, movemos la camara. Lo hacemos imperativamente
   // porque Camera.initialViewState solo se aplica en el primer render.
   useEffect(() => {
-    if (!ubicacion) return;
+    if (!ubicacion || centrado.current) return;
+    centrado.current = true;
     // Si el usuario ya toco el mapa, su eleccion manda. Centrar despues en el
     // GPS lo saca de pantalla sin avisar.
     if (destinoRef.current) return;
@@ -173,10 +156,11 @@ export default function MapaScreen({
 
   // La escala depende del zoom, asi que se vuelve a medir cuando termina el
   // centrado por GPS, que es el unico cambio de zoom que hace la app sola.
+  const hayUbicacion = ubicacion !== null;
   useEffect(() => {
-    if (!ubicacion) return;
+    if (!hayUbicacion) return;
     calibrar();
-  }, [ubicacion, calibrar]);
+  }, [hayUbicacion, calibrar]);
 
   useEffect(() => {
     reproyectar();
@@ -328,7 +312,59 @@ export default function MapaScreen({
         onRegionIsChanging={reproyectar}
       >
         <Camera ref={cameraRef} initialViewState={INICIO} />
-        {permiso === 'granted' && <UserLocation animated accuracy />}
+
+        {ubicacion && (
+          // Punto celeste de la ubicacion actual. animated interpola entre
+          // fixes, que llegan cada 5 s, para que no salte.
+          <LayerAnnotation
+            id="ubicacion-usuario"
+            lngLat={[ubicacion.lon, ubicacion.lat]}
+            animated
+            animationDuration={1000}
+          >
+            {precision != null && precision > 0 && (
+              <Layer
+                id="ubicacion-precision"
+                type="circle"
+                source="ubicacion-usuario"
+                paint={{
+                  'circle-color': CELESTE,
+                  'circle-opacity': 0.2,
+                  'circle-pitch-alignment': 'map',
+                  'circle-radius': [
+                    'interpolate',
+                    ['exponential', 2],
+                    ['zoom'],
+                    0,
+                    9,
+                    22,
+                    9 + precision * 100,
+                  ],
+                }}
+              />
+            )}
+            <Layer
+              id="ubicacion-borde"
+              type="circle"
+              source="ubicacion-usuario"
+              paint={{
+                'circle-radius': 9,
+                'circle-color': '#FFFFFF',
+                'circle-pitch-alignment': 'map',
+              }}
+            />
+            <Layer
+              id="ubicacion-punto"
+              type="circle"
+              source="ubicacion-usuario"
+              paint={{
+                'circle-radius': 6,
+                'circle-color': CELESTE,
+                'circle-pitch-alignment': 'map',
+              }}
+            />
+          </LayerAnnotation>
+        )}
 
         {geoRutas && (
           <GeoJSONSource id="rutas" data={geoRutas}>
@@ -381,6 +417,23 @@ export default function MapaScreen({
         index.tsx esta montado encima y lo tapa. Se debe a ese panel, no a estas
         vistas.
       */}
+      {(estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
+        <View style={styles.avisoGps} pointerEvents="box-none">
+          <View style={styles.avisoGpsCaja}>
+            <Text style={styles.avisoGpsTexto}>
+              {estadoGps === 'gps-apagado'
+                ? 'El GPS está apagado. Actívalo para ver tu ubicación (opcional).'
+                : 'Sin permiso de ubicación. Puedes seguir usando el mapa.'}
+            </Text>
+            <Pressable style={styles.avisoGpsBoton} onPress={reintentar}>
+              <Text style={styles.avisoGpsBotonTexto}>
+                {estadoGps === 'gps-apagado' ? 'Activar GPS' : 'Permitir'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {destino && pantalla && (
         <>
           {/* Anillo blanco, la cabeza y el nucleo, de mas grande a mas

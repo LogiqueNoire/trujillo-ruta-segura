@@ -52,7 +52,7 @@ export default function HomeScreen() {
               style={styles.toggleButton}
               onPress={() => setShowPanel(!showPanel)}
             >
-              <ThemedText type="code" style={styles.title}>
+              <ThemedText type="code" style={styles.toggleText}>
                 Empezar
               </ThemedText>
             </Pressable>
@@ -98,12 +98,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
 
     borderRadius: 20,
-    backgroundColor: 'white',
-    color: 'black',
+    // Naranja de la marca con texto blanco: se ve igual en modo claro y oscuro
+    // (con fondo blanco el texto del tema desaparecia en modo oscuro).
+    backgroundColor: '#E8590C',
     elevation: 5,
   },
 
   toggleText: {
     fontWeight: 'bold',
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
 });

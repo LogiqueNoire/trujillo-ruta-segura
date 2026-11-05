@@ -19,6 +19,11 @@ import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
 import { type Lugar } from '@/utils/buscar';
 import {
+  AVISO_DESTINO_CERCA,
+  describirErrorRuta,
+  type AvisoError,
+} from '@/utils/errores';
+import {
   ajustarALimites,
   CENTRO_CIUDAD,
   dentroDeTrujillo,
@@ -44,9 +49,10 @@ const INICIO = {
   zoom: 15,
 };
 
-// Con menos zoom que esto la ciudad ya cabe entera en pantalla y el resto es
-// fondo vacio: el mbtiles solo cubre Trujillo.
-const ZOOM_MINIMO = 10;
+// Con menos zoom que esto la pantalla mostraria mas de lo que abarca
+// LIMITES_MAPA y se veria el campo de alrededor (una pantalla alta cubre unos
+// 20 km a este zoom, y la zona mide unos 22 km de alto).
+const ZOOM_MINIMO = 11.75;
 
 // Zoom al llevar el mapa a un sitio elegido en el buscador.
 const ZOOM_DESTINO = 16;
@@ -117,7 +123,7 @@ export default function MapaScreen({
 
   const [calculando, setCalculando] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
-  const [errorRuta, setErrorRuta] = useState<string | null>(null);
+  const [errorRuta, setErrorRuta] = useState<AvisoError | null>(null);
 
   // Panel de busqueda abierto y el campo (De o A) que tiene el foco.
   const [panel, setPanel] = useState<Campo | null>(null);
@@ -207,6 +213,13 @@ export default function MapaScreen({
   useEffect(() => {
     reproyectar();
   }, [modo, reproyectar]);
+
+  // El aviso de error se quita solo; tambien se cierra pulsandolo.
+  useEffect(() => {
+    if (!errorRuta) return;
+    const t = setTimeout(() => setErrorRuta(null), 8000);
+    return () => clearTimeout(t);
+  }, [errorRuta]);
 
   // Busca el nombre de la calle bajo el pin entre las etiquetas dibujadas
   // alrededor del centro del mapa. Es una ayuda: si no hay ninguna cerca, el pin
@@ -328,11 +341,16 @@ export default function MapaScreen({
     reproyectar();
   };
 
-  // Vuelve a mover la salida, dejando el pin donde estaba fijada.
+  // Vuelve a mover la salida, dejando el pin donde estaba fijada. Se llega aqui
+  // tocando el pin de salida, o el boton "Mover salida". Si ya habia una ruta,
+  // se descarta junto con el destino.
   const cambiarSalida = () => {
     if (!salida || calculando) return;
     salidaRef.current = null;
+    destinoFijoRef.current = null;
     setSalida(null);
+    setDestinoFijo(null);
+    setRuta(null);
     setPantalla(SIN_PROYECCION);
     setErrorRuta(null);
     setModo('salida');
@@ -340,7 +358,8 @@ export default function MapaScreen({
     irA(salida);
   };
 
-  // Vuelve a mover el destino, dejando el pin donde estaba calculado.
+  // Vuelve a mover el destino, dejando el pin donde estaba calculado. Se llega
+  // aqui tocando el pin de destino, o el boton "Cambiar destino".
   const cambiarDestino = () => {
     if (!destinoFijo) return;
     destinoFijoRef.current = null;
@@ -398,19 +417,11 @@ export default function MapaScreen({
     else fijarSalidaEn(ubicacion, NOMBRE_UBICACION);
   };
 
-  // "Elegir en el mapa": se cierra el panel y el pin centrado pasa a ser el del
-  // campo elegido.
-  const elegirEnMapa = (campo: Campo) => {
-    setPanel(null);
-    if (campo === 'a' && modo === 'salida') establecerDestino();
-    if (campo === 'de' && modo === 'destino') cambiarSalida();
-  };
-
   const calcular = () => {
     if (modo !== 'destino' || !salida || calculando) return;
     const meta = centroRef.current;
     if (distanciaM(salida, meta) < MIN_DISTANCIA_M) {
-      setErrorRuta('El destino debe estar más lejos de la salida.');
+      setErrorRuta(AVISO_DESTINO_CERCA);
       return;
     }
 
@@ -428,10 +439,9 @@ export default function MapaScreen({
         setModo('ruta');
       })
       .catch((e) => {
-        const mensaje =
-          e instanceof Error ? e.message : 'No se pudo calcular la ruta';
+        // El detalle tecnico va a la consola; al usuario, un aviso claro.
         console.log('[destino] fallo al confirmar', e);
-        setErrorRuta(mensaje);
+        setErrorRuta(describirErrorRuta(e));
       })
       .finally(() => setCalculando(false));
   };
@@ -453,6 +463,21 @@ export default function MapaScreen({
   const corta = ruta?.rutas.corta;
   // En 'salida' la salida es el centro; despues, la fijada.
   const origen = salida ?? centro;
+
+  // Un error de ruta tiene prioridad sobre el aviso de GPS.
+  const sinGps = estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso';
+  const avisoSuperior: (AvisoError & { alPulsar: () => void }) | null = errorRuta
+    ? { ...errorRuta, alPulsar: () => setErrorRuta(null) }
+    : modo === 'salida' && sinGps
+      ? {
+          titulo: 'No pudimos encontrarte',
+          detalle:
+            estadoGps === 'gps-apagado'
+              ? 'Pulsa para acceder a tu ubicación'
+              : 'Pulsa para permitir el acceso a tu ubicación',
+          alPulsar: reintentar,
+        }
+      : null;
 
   return (
     <View style={styles.container} onLayout={alMedirMapa}>
@@ -585,41 +610,79 @@ export default function MapaScreen({
         <PinCentrado tipo="destino" etiqueta={nombrePin} />
       )}
       {modo !== 'salida' && pantalla.salida && (
-        <PinAnclado tipo="salida" posicion={pantalla.salida} />
+        <PinAnclado
+          tipo="salida"
+          posicion={pantalla.salida}
+          onPress={cambiarSalida}
+          descripcion="Punto de salida. Pulsa para moverlo en el mapa"
+        />
       )}
       {modo === 'ruta' && pantalla.destino && (
-        <PinAnclado tipo="destino" posicion={pantalla.destino} />
+        <PinAnclado
+          tipo="destino"
+          posicion={pantalla.destino}
+          onPress={cambiarDestino}
+          descripcion="Punto de destino. Pulsa para moverlo en el mapa"
+        />
       )}
 
-      {/* Aviso rojo cuando no hay ubicacion. Pulsarlo vuelve a pedir el acceso
-          (permiso o dialogo para encender el GPS). No es obligatorio: el mapa
-          sigue usable y la salida queda donde el usuario la ponga. */}
-      {modo === 'salida' &&
-        (estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso') && (
-          <View
-            style={[styles.barraSuperior, { paddingTop: insets.top + 8 }]}
-            pointerEvents="box-none"
-          >
+      {/* Arriba, una columna: el resumen de salida y destino cuando ya estan
+          elegidos, y debajo el aviso rojo (errores al calcular la ruta o, en la
+          primera etapa, que no hay ubicacion). Pulsar el de GPS vuelve a pedir
+          el acceso (no es obligatorio: el mapa sigue usable); pulsar un error lo
+          cierra. */}
+      {(modo === 'destino' || avisoSuperior) && (
+        <View
+          style={[styles.barraSuperior, { paddingTop: insets.top + 8 }]}
+          pointerEvents="box-none"
+        >
+          {modo === 'destino' && (
+            <View style={styles.resumen}>
+              <Pressable
+                style={styles.resumenFila}
+                onPress={() => setPanel('de')}
+                disabled={calculando}
+                accessibilityRole="button"
+                accessibilityLabel={`Salida: ${nombreSalida}. Pulsa para cambiarla`}
+              >
+                <PinMini tipo="salida" />
+                <Text style={styles.resumenNombre} numberOfLines={1}>
+                  {nombreSalida}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.resumenFila}
+                onPress={() => setPanel('a')}
+                disabled={calculando}
+                accessibilityRole="button"
+                accessibilityLabel={`Destino: ${nombrePin}. Pulsa para cambiarlo`}
+              >
+                <PinMini tipo="destino" />
+                <Text style={styles.resumenNombre} numberOfLines={1}>
+                  {nombrePin}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
+          {avisoSuperior && (
             <Pressable
               style={styles.avisoGps}
-              onPress={reintentar}
-              accessibilityRole="button"
-              accessibilityLabel="No pudimos encontrarte. Pulsa para acceder a tu ubicación"
+              onPress={avisoSuperior.alPulsar}
+              accessibilityRole="alert"
+              accessibilityLabel={`${avisoSuperior.titulo}. ${avisoSuperior.detalle}`}
             >
-              <Text style={styles.avisoGpsTitulo}>No pudimos encontrarte</Text>
-              <Text style={styles.avisoGpsTexto}>
-                {estadoGps === 'gps-apagado'
-                  ? 'Pulsa para acceder a tu ubicación'
-                  : 'Pulsa para permitir el acceso a tu ubicación'}
-              </Text>
+              <Text style={styles.avisoGpsTitulo}>{avisoSuperior.titulo}</Text>
+              <Text style={styles.avisoGpsTexto}>{avisoSuperior.detalle}</Text>
             </Pressable>
-          </View>
-        )}
+          )}
+        </View>
+      )}
 
       <View
         style={[
           styles.zonaInferior,
-          { paddingBottom: modo === 'salida' ? insets.bottom + 16 : 0 },
+          { paddingBottom: modo === 'ruta' ? 0 : insets.bottom + 16 },
         ]}
         pointerEvents="box-none"
       >
@@ -656,77 +719,29 @@ export default function MapaScreen({
         )}
 
         {modo === 'destino' && (
-          <View style={styles.tarjeta}>
-            <View style={styles.tarjetaCaja}>
-              <View style={styles.puntos}>
-                <Pressable
-                  style={styles.punto}
-                  onPress={() => setPanel('de')}
-                  disabled={calculando}
-                  accessibilityLabel={`Salida: ${nombreSalida}. Pulsa para cambiar`}
-                >
-                  <PinMini tipo="salida" />
-                  <View style={styles.puntoTextos}>
-                    <Text style={styles.puntoEtiqueta}>De</Text>
-                    <Text style={styles.puntoNombre} numberOfLines={1}>
-                      {nombreSalida}
-                    </Text>
-                  </View>
-                  <Text style={styles.puntoCambiar}>Cambiar</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.punto}
-                  onPress={() => setPanel('a')}
-                  disabled={calculando}
-                  accessibilityLabel={`Destino: ${nombrePin}. Pulsa para buscar otro`}
-                >
-                  <PinMini tipo="destino" />
-                  <View style={styles.puntoTextos}>
-                    <Text style={styles.puntoEtiqueta}>A</Text>
-                    <Text style={styles.puntoNombre} numberOfLines={1}>
-                      {nombrePin}
-                    </Text>
-                  </View>
-                  <IconoLupa color="#2F6FEB" size={18} />
-                </Pressable>
-              </View>
-
-              <Text style={styles.tarjetaCoordenadas}>
-                Mueve el mapa para ajustar el destino, o búscalo con la lupa.
+          <>
+            <View style={styles.pista}>
+              <Text style={styles.pistaTexto}>
+                Mueve el mapa para ajustar el destino
               </Text>
-
-              {errorRuta ? (
-                <Text style={styles.errorTexto}>{errorRuta}</Text>
-              ) : null}
-
-              <View style={styles.acciones}>
-                <Pressable
-                  style={styles.botonSecundario}
-                  onPress={cambiarSalida}
-                  disabled={calculando}
-                >
-                  <Text style={styles.botonTextoSecundario}>Mover salida</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.botonPrimario}
-                  onPress={calcular}
-                  disabled={calculando}
-                >
-                  {calculando ? (
-                    <View style={styles.cargando}>
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                      <Text style={styles.botonTextoPrimario}>Calculando</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.botonTextoPrimario}>
-                      Calcular ruta segura
-                    </Text>
-                  )}
-                </Pressable>
-              </View>
             </View>
-          </View>
+            <Pressable
+              style={[styles.botonCalcular, calculando && styles.botonCalcularOcupado]}
+              onPress={calcular}
+              disabled={calculando}
+              accessibilityRole="button"
+              accessibilityLabel="Calcular ruta segura"
+            >
+              {calculando ? (
+                <View style={styles.cargando}>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.botonCalcularTexto}>Calculando</Text>
+                </View>
+              ) : (
+                <Text style={styles.botonCalcularTexto}>Calcular ruta segura</Text>
+              )}
+            </Pressable>
+          </>
         )}
 
         {modo === 'ruta' && ruta && (
@@ -784,7 +799,6 @@ export default function MapaScreen({
           recientes={recientes}
           onElegir={elegirDeBuscador}
           onMiUbicacion={elegirMiUbicacion}
-          onEnMapa={elegirEnMapa}
           onCerrar={() => setPanel(null)}
         />
       )}

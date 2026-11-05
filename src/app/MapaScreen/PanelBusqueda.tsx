@@ -24,7 +24,6 @@ import {
   PinMini,
   type TipoPin,
 } from './Iconos';
-import { COLOR_DESTINO, COLOR_SALIDA } from './Pin';
 
 export type Campo = 'de' | 'a';
 
@@ -40,7 +39,6 @@ type Props = {
   recientes: Lugar[];
   onElegir: (campo: Campo, lugar: Lugar) => void;
   onMiUbicacion: () => void;
-  onEnMapa: (campo: Campo) => void;
   onCerrar: () => void;
 };
 
@@ -57,7 +55,6 @@ export function PanelBusqueda({
   recientes,
   onElegir,
   onMiUbicacion,
-  onEnMapa,
   onCerrar,
 }: Props) {
   const insets = useSafeAreaInsets();
@@ -160,13 +157,6 @@ export function PanelBusqueda({
                 onPress={onMiUbicacion}
               />
             ) : null}
-            <Fila
-              icono={<IconoLugar color={activo === 'de' ? COLOR_SALIDA : COLOR_DESTINO} />}
-              titulo="Elegir en el mapa"
-              subtitulo="Mueve el mapa hasta el punto exacto"
-              onPress={() => onEnMapa(activo)}
-            />
-
             {recientes.length ? (
               <>
                 <Text style={styles.seccion}>Recientes</Text>
@@ -263,7 +253,11 @@ function Fila({
           {subtitulo}
         </Text>
       </View>
-      {derecha ? <Text style={styles.distancia}>{derecha}</Text> : null}
+      {derecha ? (
+        <Text style={styles.distancia} numberOfLines={1}>
+          {derecha}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -379,6 +373,7 @@ const styles = StyleSheet.create({
     color: '#60646C',
   },
   distancia: {
+    flexShrink: 0,
     fontSize: 12,
     color: '#60646C',
   },

@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PinSvg, type TipoPin } from './Iconos';
 
@@ -59,24 +59,37 @@ export function PinCentrado({
 /**
  * Pin anclado a una coordenada del mapa, ya proyectada a pantalla con
  * mapRef.project() (en dp, la misma unidad que left y top). La punta queda
- * sobre la coordenada.
+ * sobre la coordenada. Se puede tocar para volver a mover ese punto en el
+ * mapa.
  */
 export function PinAnclado({
   tipo,
   posicion,
+  onPress,
+  descripcion,
 }: {
   tipo: TipoPin;
   posicion: Pantalla;
+  onPress?: () => void;
+  descripcion: string;
 }) {
   return (
     <View
-      pointerEvents="none"
+      pointerEvents="box-none"
       style={[
         styles.anclado,
         { left: posicion.x - ANCHO / 2, top: posicion.y - ALTO },
       ]}
     >
-      <Forma tipo={tipo} />
+      <Pressable
+        onPress={onPress}
+        disabled={!onPress}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel={descripcion}
+      >
+        <Forma tipo={tipo} />
+      </Pressable>
     </View>
   );
 }

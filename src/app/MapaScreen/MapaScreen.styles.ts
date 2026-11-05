@@ -17,6 +17,29 @@ export const styles = StyleSheet.create({
         top: 0,
         paddingHorizontal: 16,
         paddingBottom: 16,
+        gap: 8,
+    },
+    // Resumen de salida y destino ya elegidos; tocar una fila la cambia.
+    resumen: {
+        alignSelf: 'stretch',
+        paddingVertical: 6,
+        paddingHorizontal: 8,
+        borderRadius: 20,
+        backgroundColor: '#FFFFFF',
+        elevation: 8,
+    },
+    resumenFila: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingVertical: 8,
+        paddingHorizontal: 8,
+    },
+    resumenNombre: {
+        flex: 1,
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#2B3039',
     },
     // Aviso rojo cuando no hay ubicacion; al pulsarlo se pide el acceso.
     avisoGps: {
@@ -93,39 +116,37 @@ export const styles = StyleSheet.create({
         color: '#60646C',
     },
 
-    // Tarjeta de confirmacion sobre el mapa.
+    pista: {
+        alignSelf: 'center',
+        paddingVertical: 6,
+        paddingHorizontal: 14,
+        borderRadius: 16,
+        backgroundColor: 'rgba(43, 48, 57, 0.85)',
+    },
+    pistaTexto: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#FFFFFF',
+    },
+    botonCalcular: {
+        paddingVertical: 16,
+        borderRadius: 28,
+        alignItems: 'center',
+        backgroundColor: '#C98A00',
+        elevation: 8,
+    },
+    botonCalcularOcupado: {
+        opacity: 0.8,
+    },
+    botonCalcularTexto: {
+        fontSize: 16,
+        fontWeight: '800',
+        color: '#FFFFFF',
+    },
+
+    // Tarjeta de la ruta calculada sobre el mapa.
     tarjeta: {
         paddingBottom: 16,
-    },
-    puntos: {
-        gap: 4,
-    },
-    punto: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        backgroundColor: '#F0F1F4',
-    },
-    puntoTextos: {
-        flex: 1,
-    },
-    puntoEtiqueta: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: '#60646C',
-    },
-    puntoNombre: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: '#1A1A1A',
-    },
-    puntoCambiar: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: '#2F6FEB',
     },
     trayecto: {
         fontSize: 13,
@@ -146,10 +167,6 @@ export const styles = StyleSheet.create({
     tarjetaCoordenadas: {
         fontSize: 13,
         color: '#60646C',
-    },
-    errorTexto: {
-        fontSize: 13,
-        color: '#C62828',
     },
     resumenCaja: {
         display: 'flex',

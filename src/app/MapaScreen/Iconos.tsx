@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 // Iconos dibujados con Views para no depender de una fuente de iconos: asi se
 // ven igual en Android e iOS y funcionan con el mapa offline.
@@ -38,22 +39,21 @@ export function IconoLupa({
   );
 }
 
-/** Flecha de "ir a mi ubicacion". */
-export function IconoNavegar({ color = '#2B3039' }: { color?: string }) {
+/** Cursor de "ir a mi ubicacion" (assets/cursor-svgrepo-com.svg). */
+export function IconoNavegar({
+  color = '#2B3039',
+  size = 28,
+}: {
+  color?: string;
+  size?: number;
+}) {
   return (
-    <View
-      style={{
-        width: 0,
-        height: 0,
-        borderLeftWidth: 9,
-        borderRightWidth: 9,
-        borderBottomWidth: 22,
-        borderLeftColor: 'transparent',
-        borderRightColor: 'transparent',
-        borderBottomColor: color,
-        transform: [{ rotate: '35deg' }],
-      }}
-    />
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        fill={color}
+        d="M20.606,2.081,2.606,9.8A1,1,0,0,0,2.858,11.7l8.258,1.18,1.18,8.258a1,1,0,0,0,1.909.252l7.714-18a1,1,0,0,0-1.313-1.313ZM13.771,17.328l-.781-5.47a1,1,0,0,0-.848-.848l-5.471-.781L19.1,4.9Z"
+      />
+    </Svg>
   );
 }
 
@@ -73,16 +73,39 @@ export function IconoAtras({ color = '#2B3039' }: { color?: string }) {
   );
 }
 
-/** Pin pequeno de color, para los campos De y A. */
-export function PinMini({ color }: { color: string }) {
+export type TipoPin = 'salida' | 'destino';
+
+// Colores de assets/pin-svgrepo-com.svg (salida, rojo) y assets/pinfinal.svg
+// (destino, azul): el cuerpo y el circulo interior.
+const COLORES_PIN: Record<TipoPin, { cuerpo: string; nucleo: string }> = {
+  salida: { cuerpo: '#ec5044', nucleo: '#a1362e' },
+  destino: { cuerpo: '#45aded', nucleo: '#2e76a3' },
+};
+
+// Proporcion del dibujo recortado a su contenido (viewBox 6 1 36 45): la punta
+// queda justo en el borde inferior y centrada.
+const PIN_PROPORCION = 36 / 45;
+
+/** Pin de salida (rojo) o destino (azul). La punta toca el borde inferior. */
+export function PinSvg({ tipo, alto }: { tipo: TipoPin; alto: number }) {
+  const { cuerpo, nucleo } = COLORES_PIN[tipo];
   return (
-    <View style={styles.pinMini}>
-      <View style={[styles.pinMiniCabeza, { backgroundColor: color }]}>
-        <View style={styles.pinMiniNucleo} />
-      </View>
-      <View style={[styles.pinMiniPunta, { borderTopColor: color }]} />
-    </View>
+    <Svg width={alto * PIN_PROPORCION} height={alto} viewBox="6 1 36 45">
+      <Path
+        fill={cuerpo}
+        d="M24,1.32c-9.92,0-18,7.8-18,17.38A16.83,16.83,0,0,0,9.57,29.09l12.84,16.8a2,2,0,0,0,3.18,0l12.84-16.8A16.84,16.84,0,0,0,42,18.7C42,9.12,33.92,1.32,24,1.32Z"
+      />
+      <Path
+        fill={nucleo}
+        d="M25.37,12.13a7,7,0,1,0,5.5,5.5A7,7,0,0,0,25.37,12.13Z"
+      />
+    </Svg>
   );
+}
+
+/** Pin pequeno para los campos De y A. */
+export function PinMini({ tipo }: { tipo: TipoPin }) {
+  return <PinSvg tipo={tipo} alto={26} />;
 }
 
 /** Marcador gris de los resultados de busqueda. */
@@ -95,32 +118,6 @@ export function IconoLugar({ color = '#9AA0A6' }: { color?: string }) {
 }
 
 const styles = StyleSheet.create({
-  pinMini: {
-    width: 20,
-    height: 26,
-    alignItems: 'center',
-  },
-  pinMiniCabeza: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pinMiniNucleo: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  pinMiniPunta: {
-    marginTop: -2,
-    borderLeftWidth: 4,
-    borderRightWidth: 4,
-    borderTopWidth: 6,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-  },
   lugar: {
     width: 32,
     height: 32,

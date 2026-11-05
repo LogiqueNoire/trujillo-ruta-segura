@@ -1,20 +1,21 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-export const COLOR_SALIDA = '#E8590C';
-export const COLOR_DESTINO = '#2F6FEB';
+import { PinSvg, type TipoPin } from './Iconos';
 
-const CABEZA = 34;
-const NUCLEO = 24;
-const PUNTA_ALTO = 9;
-const PUNTA_SOLAPE = 3;
-const ALTO = CABEZA - PUNTA_SOLAPE + PUNTA_ALTO;
-// Ancho del contenedor de la etiqueta: el pin mide CABEZA, asi que sobra a cada
+// Colores de los pines de assets/ (ver Iconos.tsx).
+export const COLOR_SALIDA = '#ec5044';
+export const COLOR_DESTINO = '#45aded';
+
+// Alto del pin en dp; el ancho sale de la proporcion del dibujo (36 x 45).
+const ALTO = 50;
+const ANCHO = (ALTO * 36) / 45;
+// Ancho del contenedor de la etiqueta: el pin mide ANCHO, asi que sobra a cada
 // lado para que un nombre largo quede centrado sobre el pin.
 const MARGEN_ETIQUETA = 100;
 
 type Pantalla = { x: number; y: number };
 
-function Forma({ color, etiqueta }: { color: string; etiqueta?: string }) {
+function Forma({ tipo, etiqueta }: { tipo: TipoPin; etiqueta?: string }) {
   return (
     <View style={styles.forma}>
       {etiqueta ? (
@@ -26,10 +27,7 @@ function Forma({ color, etiqueta }: { color: string; etiqueta?: string }) {
           </View>
         </View>
       ) : null}
-      <View style={styles.cabeza}>
-        <View style={[styles.nucleo, { backgroundColor: color }]} />
-      </View>
-      <View style={[styles.punta, { borderTopColor: color }]} />
+      <PinSvg tipo={tipo} alto={ALTO} />
     </View>
   );
 }
@@ -41,10 +39,10 @@ function Forma({ color, etiqueta }: { color: string; etiqueta?: string }) {
  * nombra el sitio sobre el que esta.
  */
 export function PinCentrado({
-  color,
+  tipo,
   etiqueta,
 }: {
-  color: string;
+  tipo: TipoPin;
   etiqueta?: string;
 }) {
   return (
@@ -52,7 +50,7 @@ export function PinCentrado({
       {/* Subimos medio alto del pin para que la punta, y no el medio del
           dibujo, caiga justo en el centro del mapa. */}
       <View style={{ transform: [{ translateY: -ALTO / 2 }] }}>
-        <Forma color={color} etiqueta={etiqueta} />
+        <Forma tipo={tipo} etiqueta={etiqueta} />
       </View>
     </View>
   );
@@ -64,10 +62,10 @@ export function PinCentrado({
  * sobre la coordenada.
  */
 export function PinAnclado({
-  color,
+  tipo,
   posicion,
 }: {
-  color: string;
+  tipo: TipoPin;
   posicion: Pantalla;
 }) {
   return (
@@ -75,10 +73,10 @@ export function PinAnclado({
       pointerEvents="none"
       style={[
         styles.anclado,
-        { left: posicion.x - CABEZA / 2, top: posicion.y - ALTO },
+        { left: posicion.x - ANCHO / 2, top: posicion.y - ALTO },
       ]}
     >
-      <Forma color={color} />
+      <Forma tipo={tipo} />
     </View>
   );
 }
@@ -98,7 +96,7 @@ const styles = StyleSheet.create({
   },
   forma: {
     alignItems: 'center',
-    width: CABEZA,
+    width: ANCHO,
     height: ALTO,
   },
   etiquetaCaja: {
@@ -109,7 +107,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   etiqueta: {
-    maxWidth: CABEZA + MARGEN_ETIQUETA * 2,
+    maxWidth: ANCHO + MARGEN_ETIQUETA * 2,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
@@ -120,27 +118,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
-  },
-  cabeza: {
-    width: CABEZA,
-    height: CABEZA,
-    borderRadius: CABEZA / 2,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-  },
-  nucleo: {
-    width: NUCLEO,
-    height: NUCLEO,
-    borderRadius: NUCLEO / 2,
-  },
-  punta: {
-    marginTop: -PUNTA_SOLAPE,
-    borderLeftWidth: 5,
-    borderRightWidth: 5,
-    borderTopWidth: PUNTA_ALTO,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
   },
 });

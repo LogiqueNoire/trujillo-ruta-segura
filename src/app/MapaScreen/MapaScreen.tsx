@@ -30,12 +30,7 @@ import trujilloStyle from '@/assets/maps/trujillo-style.json';
 import { IconoLupa, IconoNavegar, PinMini } from './Iconos';
 import { styles } from './MapaScreen.styles';
 import { type Campo, PanelBusqueda } from './PanelBusqueda';
-import {
-  COLOR_DESTINO,
-  COLOR_SALIDA,
-  PinAnclado,
-  PinCentrado,
-} from './Pin';
+import { PinAnclado, PinCentrado } from './Pin';
 
 const style = trujilloStyle as StyleSpecification;
 
@@ -584,16 +579,16 @@ export default function MapaScreen({
         a ese panel, no a estas vistas.
       */}
       {modo === 'salida' && (
-        <PinCentrado color={COLOR_SALIDA} etiqueta={nombrePin} />
+        <PinCentrado tipo="salida" etiqueta={nombrePin} />
       )}
       {modo === 'destino' && (
-        <PinCentrado color={COLOR_DESTINO} etiqueta={nombrePin} />
+        <PinCentrado tipo="destino" etiqueta={nombrePin} />
       )}
       {modo !== 'salida' && pantalla.salida && (
-        <PinAnclado color={COLOR_SALIDA} posicion={pantalla.salida} />
+        <PinAnclado tipo="salida" posicion={pantalla.salida} />
       )}
       {modo === 'ruta' && pantalla.destino && (
-        <PinAnclado color={COLOR_DESTINO} posicion={pantalla.destino} />
+        <PinAnclado tipo="destino" posicion={pantalla.destino} />
       )}
 
       {/* Aviso rojo cuando no hay ubicacion. Pulsarlo vuelve a pedir el acceso
@@ -645,7 +640,7 @@ export default function MapaScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Ir a mi ubicación"
               >
-                <IconoNavegar color={ubicacion ? CELESTE : '#9AA0A6'} />
+                <IconoNavegar color={ubicacion ? '#2B3039' : '#9AA0A6'} />
               </Pressable>
             </View>
             <Pressable
@@ -670,7 +665,7 @@ export default function MapaScreen({
                   disabled={calculando}
                   accessibilityLabel={`Salida: ${nombreSalida}. Pulsa para cambiar`}
                 >
-                  <PinMini color={COLOR_SALIDA} />
+                  <PinMini tipo="salida" />
                   <View style={styles.puntoTextos}>
                     <Text style={styles.puntoEtiqueta}>De</Text>
                     <Text style={styles.puntoNombre} numberOfLines={1}>
@@ -685,7 +680,7 @@ export default function MapaScreen({
                   disabled={calculando}
                   accessibilityLabel={`Destino: ${nombrePin}. Pulsa para buscar otro`}
                 >
-                  <PinMini color={COLOR_DESTINO} />
+                  <PinMini tipo="destino" />
                   <View style={styles.puntoTextos}>
                     <Text style={styles.puntoEtiqueta}>A</Text>
                     <Text style={styles.puntoNombre} numberOfLines={1}>

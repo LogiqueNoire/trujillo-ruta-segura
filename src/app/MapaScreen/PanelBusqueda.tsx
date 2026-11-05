@@ -17,7 +17,13 @@ import {
   type Lugar,
 } from '@/utils/buscar';
 import { distanciaM, formatearDistancia, type Punto } from '@/utils/geo';
-import { IconoAtras, IconoLugar, IconoLupa, PinMini } from './Iconos';
+import {
+  IconoAtras,
+  IconoLugar,
+  IconoLupa,
+  PinMini,
+  type TipoPin,
+} from './Iconos';
 import { COLOR_DESTINO, COLOR_SALIDA } from './Pin';
 
 export type Campo = 'de' | 'a';
@@ -105,7 +111,7 @@ export function PanelBusqueda({
           valor={textos.de}
           activo={activo === 'de'}
           placeholder="Punto de salida"
-          color={COLOR_SALIDA}
+          tipo="salida"
           autoFocus={campoInicial === 'de'}
           onFocus={() => setActivo('de')}
           onChangeText={(t) => escribir('de', t)}
@@ -114,7 +120,7 @@ export function PanelBusqueda({
           valor={textos.a}
           activo={activo === 'a'}
           placeholder="Punto de destino"
-          color={COLOR_DESTINO}
+          tipo="destino"
           autoFocus={campoInicial === 'a'}
           onFocus={() => setActivo('a')}
           onChangeText={(t) => escribir('a', t)}
@@ -195,7 +201,7 @@ function CampoBusqueda({
   valor,
   activo,
   placeholder,
-  color,
+  tipo,
   autoFocus,
   onFocus,
   onChangeText,
@@ -203,7 +209,7 @@ function CampoBusqueda({
   valor: string;
   activo: boolean;
   placeholder: string;
-  color: string;
+  tipo: TipoPin;
   autoFocus: boolean;
   onFocus: () => void;
   onChangeText: (t: string) => void;
@@ -224,7 +230,7 @@ function CampoBusqueda({
         returnKeyType="search"
         accessibilityLabel={placeholder}
       />
-      <PinMini color={color} />
+      <PinMini tipo={tipo} />
     </View>
   );
 }

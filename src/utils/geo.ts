@@ -4,11 +4,14 @@ export type Punto = { lat: number; lon: number };
 // ubicacion utilizable (RF-003).
 export const CENTRO_CIUDAD: Punto = { lat: -8.1116, lon: -79.0288 };
 
-// Extension del mapa offline: bounds de assets/maps/trujillo.mbtiles, en el
-// orden [oeste, sur, este, norte] que usa MapLibre. Fuera de aqui no hay mapa:
-// ni se muestra la ubicacion ni se puede elegir una salida.
+// Zona de Trujillo donde se puede mover el mapa y elegir puntos, en el orden
+// [oeste, sur, este, norte] que usa MapLibre. Cubre la ciudad y su entorno
+// inmediato (de Huanchaco a Moche y Laredo); el mbtiles trae un area mucho mayor
+// (-79.1233, -8.224, -78.685, -7.8528) que fuera de aqui es casi todo campo y
+// cerro. Fuera de esta zona ni se muestra la ubicacion ni se puede elegir una
+// salida o un destino.
 export const LIMITES_MAPA: [number, number, number, number] = [
-  -79.1233, -8.224, -78.685, -7.8528,
+  -79.1233, -8.2, -78.93, -8.0,
 ];
 
 export function dentroDeTrujillo(p: Punto): boolean {

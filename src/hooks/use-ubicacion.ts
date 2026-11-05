@@ -81,6 +81,9 @@ export function useUbicacion() {
         );
       } catch (e) {
         console.log('[gps] error al iniciar ubicacion', e);
+        // Si el arranque falla no hay ubicacion: que el usuario lo vea en vez de
+        // quedarse en 'pendiente' sin aviso.
+        setEstado((previo) => (previo === 'pendiente' ? 'gps-apagado' : previo));
       } finally {
         arrancando.current = false;
       }
@@ -97,16 +100,19 @@ export function useUbicacion() {
     // GPS, retomamos sin mostrar dialogos.
     const revision = setInterval(async () => {
       try {
-        if (!suscripcion.current) {
-          iniciar({ preguntar: false });
-          return;
-        }
-        if (!(await Location.hasServicesEnabledAsync())) {
+        const servicios = await Location.hasServicesEnabledAsync();
+        if (!servicios) {
+          // Se revisa siempre, haya o no suscripcion y este o no a medias un
+          // arranque: asi el aviso sale aunque el GPS se apague en cualquier
+          // momento.
           detener();
           setUbicacion(null);
           setPrecision(null);
-          setEstado('gps-apagado');
+          // Sin permiso el aviso correcto es el del permiso, no el del GPS.
+          setEstado((e) => (e === 'sin-permiso' ? e : 'gps-apagado'));
+          return;
         }
+        if (!suscripcion.current) iniciar({ preguntar: false });
       } catch (e) {
         console.log('[gps] error al revisar el estado', e);
       }

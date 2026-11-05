@@ -74,7 +74,7 @@ robocopy $src "C:\trs" /E /NFL /NDL /NJH /NJS /NP /XD "$src\.git" "$src\android\
 Compilar (solo arm64, ~65 MB; sirve para casi cualquier celular reciente):
 
 ```powershell
-cd C:\trs\android
+cd .\android
 .\gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
@@ -86,7 +86,18 @@ Para un APK que funcione en todas las arquitecturas (~158 MB), omitir `-PreactNa
 
 Pasar el APK al celular (USB, Drive, WhatsApp), abrirlo y permitir "instalar apps de orígenes desconocidos". El build release se firma con la keystore de debug: sirve para instalar, no para publicar en Play Store.
 
-Si cambias el código, vuelve a correr el `robocopy` antes de compilar. Si cambias dependencias nativas, ejecuta antes `npx expo prebuild --clean` en el proyecto original.
+Si cambias la carpeta de lugar o le cambias el nombre, o la copias desde otro disco, el mismo error `build.ninja still dirty` puede volver aunque la ruta nueva no tenga espacios: las cachés de CMake (`.cxx`) guardan rutas absolutas de la ubicación anterior. Bórralas y compila de nuevo (en PowerShell; `robocopy` contra una carpeta vacía borra también las rutas de más de 260 caracteres, donde `Remove-Item` falla):
+
+```powershell
+cd android; .\gradlew --stop; cd ..
+$vacio = Join-Path $env:TEMP 'vacio'; New-Item -ItemType Directory -Force $vacio | Out-Null
+Get-ChildItem android, node_modules -Directory -Recurse -Depth 4 -Force -Filter .cxx | ForEach-Object {
+  robocopy $vacio $_.FullName /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+  Remove-Item -Recurse -Force -LiteralPath $_.FullName
+}
+```
+
+Si cambias el código y compilas desde una copia (`C:\trs`), vuelve a correr el `robocopy` antes de compilar. Si cambias dependencias nativas, ejecuta antes `npx expo prebuild --clean` en el proyecto original.
 
 ### Alternativa: EAS (nube, requiere cuenta de Expo)
 

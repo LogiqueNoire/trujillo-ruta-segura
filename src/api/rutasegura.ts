@@ -8,6 +8,15 @@ export type GeometryLineString = {
   coordinates: [number, number][];
 };
 
+export type GeoJSONDelitos = {
+  type: 'FeatureCollection';
+  features: {
+    type: 'Feature';
+    properties: { tipo: string; fecha: string };
+    geometry: { type: 'Point'; coordinates: [number, number] };
+  }[];
+};
+
 export type RutaModo = {
   modo: string;
   nodos: number;
@@ -113,6 +122,15 @@ export async function calcularRuta(
   const data = await parseJson<RespuestaRuta>(res);
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `No se pudo calcular la ruta (${res.status})`);
+  }
+  return data;
+}
+
+export async function obtenerDelitos(signal?: AbortSignal): Promise<GeoJSONDelitos> {
+  const res = await fetch(`${baseUrl()}/api/delitos`, { signal });
+  const data = await parseJson<GeoJSONDelitos>(res);
+  if (!res.ok) {
+    throw new Error(data.error || `No se pudo cargar el mapa de delitos (${res.status})`);
   }
   return data;
 }

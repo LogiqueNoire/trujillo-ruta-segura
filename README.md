@@ -56,7 +56,7 @@ npx expo start --dev-client --localhost
 
 No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
 
-> **Importante:** la ruta del proyecto **no debe tener espacios**. Con `trujillo rutas seguras` el build de CMake/ninja falla con `ninja: error: manifest 'build.ninja' still dirty after 100 tries`. Compila desde una ruta sin espacios (por ejemplo `C:\trs`) o renombra la carpeta a `trujillo-rutas-seguras`.
+> **Importante:** la ruta del proyecto debe ser **corta**. Windows limita las rutas a 260 caracteres, y CMake/ninja repite dentro de `.cxx` la ruta completa del código fuente de `react-native-reanimated`, así que compilando desde una ruta larga (por ejemplo `C:\Users\<usuario>\workspace\trujillo-rutas-seguras\trujillo-expo`) el build falla con `ninja: error: manifest 'build.ninja' still dirty after 100 tries` (CMake se reconfigura sin parar). Los espacios en la ruta lo empeoran, pero quitarlos no basta. **Compila siempre desde una copia corta, `C:\trs`** (pasos abajo); activar `LongPathsEnabled` en Windows no es fiable con el ninja de Android.
 
 `npx expo run:android --variant release` no sirve aquí: además de compilar intenta instalar en un dispositivo y falla si no hay uno conectado.
 
@@ -64,17 +64,17 @@ No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/ap
 npx expo prebuild --platform android --no-install
 ```
 
-Si el proyecto está en una ruta con espacios, copiarlo a `C:\trs` (PowerShell):
+Copiar el proyecto a `C:\trs` (PowerShell):
 
 ```powershell
-$src = "C:\Users\leand\workspace\trujillo rutas seguras\trujillo-expo"
+$src = "C:\Users\leand\workspace\trujillo-rutas-seguras\trujillo-expo"
 robocopy $src "C:\trs" /E /NFL /NDL /NJH /NJS /NP /XD "$src\.git" "$src\android\build" "$src\android\app\build" "$src\android\.gradle" ".cxx" /XF "*.apk"
 ```
 
 Compilar (solo arm64, ~65 MB; sirve para casi cualquier celular reciente):
 
 ```powershell
-cd .\android
+cd C:\trs\android
 .\gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
@@ -86,7 +86,7 @@ Para un APK que funcione en todas las arquitecturas (~158 MB), omitir `-PreactNa
 
 Pasar el APK al celular (USB, Drive, WhatsApp), abrirlo y permitir "instalar apps de orígenes desconocidos". El build release se firma con la keystore de debug: sirve para instalar, no para publicar en Play Store.
 
-Si cambias la carpeta de lugar o le cambias el nombre, o la copias desde otro disco, el mismo error `build.ninja still dirty` puede volver aunque la ruta nueva no tenga espacios: las cachés de CMake (`.cxx`) guardan rutas absolutas de la ubicación anterior. Bórralas y compila de nuevo (en PowerShell; `robocopy` contra una carpeta vacía borra también las rutas de más de 260 caracteres, donde `Remove-Item` falla):
+Si cambias la carpeta de lugar o le cambias el nombre, o la copias desde otro disco, pueden quedar cachés obsoletas que también rompen el build: las cachés de CMake (`.cxx`) guardan rutas absolutas de la ubicación anterior. Bórralas y compila de nuevo (en PowerShell; `robocopy` contra una carpeta vacía borra también las rutas de más de 260 caracteres, donde `Remove-Item` falla):
 
 ```powershell
 cd android; .\gradlew --stop; cd ..

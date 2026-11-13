@@ -57,6 +57,19 @@ export function IconoNavegar({
   );
 }
 
+export function IconoMenu({ color = '#2B3039' }: { color?: string }) {
+  return (
+    <View style={{ width: 22, height: 18, justifyContent: 'space-between' }}>
+      {[0, 1, 2].map((linea) => (
+        <View
+          key={linea}
+          style={{ height: 2.5, borderRadius: 2, backgroundColor: color }}
+        />
+      ))}
+    </View>
+  );
+}
+
 export function IconoAtras({ color = '#2B3039' }: { color?: string }) {
   return (
     <View

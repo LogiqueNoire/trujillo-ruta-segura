@@ -16,6 +16,7 @@ export const styles = StyleSheet.create({
         right: 0,
         top: 0,
         paddingHorizontal: 16,
+        paddingRight: 72,
         paddingBottom: 16,
         gap: 8,
     },
@@ -142,6 +143,74 @@ export const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '800',
         color: '#FFFFFF',
+    },
+
+    menuContenedor: {
+        position: 'absolute',
+        top: 0,
+        right: 16,
+        zIndex: 10,
+        alignItems: 'flex-end',
+    },
+    botonMenu: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+        elevation: 8,
+    },
+    menuDesplegable: {
+        width: 260,
+        marginTop: 8,
+        paddingVertical: 6,
+        borderRadius: 16,
+        backgroundColor: '#FFFFFF',
+        elevation: 12,
+    },
+    menuOpcion: {
+        minHeight: 52,
+        paddingHorizontal: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+    },
+    menuOpcionTexto: {
+        flex: 1,
+        fontSize: 15,
+        fontWeight: '600',
+        color: '#2B3039',
+    },
+    menuEstado: {
+        fontSize: 12,
+        color: '#60646C',
+    },
+    menuSeparador: {
+        height: 1,
+        marginHorizontal: 16,
+        backgroundColor: '#E0E1E6',
+    },
+    menuInterruptor: {
+        width: 44,
+        height: 26,
+        padding: 3,
+        borderRadius: 13,
+        justifyContent: 'center',
+        backgroundColor: '#9AA0A6',
+    },
+    menuInterruptorActivo: {
+        backgroundColor: '#1F9D55',
+    },
+    menuInterruptorPunto: {
+        width: 20,
+        height: 20,
+        borderRadius: 10,
+        backgroundColor: '#FFFFFF',
+    },
+    menuInterruptorPuntoActivo: {
+        alignSelf: 'flex-end',
     },
 
     // Tarjeta de la ruta calculada sobre el mapa.

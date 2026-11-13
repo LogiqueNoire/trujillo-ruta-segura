@@ -14,7 +14,12 @@ import type { LayoutChangeEvent, NativeSyntheticEvent } from 'react-native';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { calcularRuta, type RespuestaRuta } from '@/api/rutasegura';
+import {
+  calcularRuta,
+  obtenerDelitos,
+  type GeoJSONDelitos,
+  type RespuestaRuta,
+} from '@/api/rutasegura';
 import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
 import { type Lugar } from '@/utils/buscar';
@@ -32,8 +37,9 @@ import {
   type Punto,
 } from '@/utils/geo';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
-import { IconoLupa, IconoNavegar, PinMini } from './Iconos';
+import { IconoLupa, IconoMenu, IconoNavegar, PinMini } from './Iconos';
 import { styles } from './MapaScreen.styles';
+import { CuestionariosScreen } from './CuestionariosScreen';
 import { type Campo, PanelBusqueda } from './PanelBusqueda';
 import { PinAnclado, PinCentrado } from './Pin';
 
@@ -124,6 +130,12 @@ export default function MapaScreen({
   const [calculando, setCalculando] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
   const [errorRuta, setErrorRuta] = useState<AvisoError | null>(null);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  const [mapaDelitosActivo, setMapaDelitosActivo] = useState(false);
+  const [delitosGeoJSON, setDelitosGeoJSON] = useState<GeoJSONDelitos | null>(null);
+  const [cargandoDelitos, setCargandoDelitos] = useState(false);
+  const [errorDelitos, setErrorDelitos] = useState<string | null>(null);
+  const [cuestionariosVisibles, setCuestionariosVisibles] = useState(false);
 
   // Panel de busqueda abierto y el campo (De o A) que tiene el foco.
   const [panel, setPanel] = useState<Campo | null>(null);
@@ -155,6 +167,24 @@ export default function MapaScreen({
   const centrado = useRef(false);
   // El usuario ya movio el mapa a mano: el primer fix no debe quitarselo.
   const usuarioMovio = useRef(false);
+
+  useEffect(() => {
+    if (!mapaDelitosActivo || delitosGeoJSON) return;
+    const controller = new AbortController();
+    setCargandoDelitos(true);
+    setErrorDelitos(null);
+    obtenerDelitos(controller.signal)
+      .then(setDelitosGeoJSON)
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        console.log('[mapa] no se pudieron cargar los delitos', error);
+        setErrorDelitos(
+          error instanceof Error ? error.message : 'No se pudo cargar el mapa de delitos',
+        );
+      })
+      .finally(() => setCargandoDelitos(false));
+    return () => controller.abort();
+  }, [mapaDelitosActivo, delitosGeoJSON]);
 
   // Mueve el mapa, y con el el pin centrado, hasta un punto.
   const irA = useCallback((p: Punto, zoom?: number) => {
@@ -502,6 +532,22 @@ export default function MapaScreen({
           minZoom={ZOOM_MINIMO}
         />
 
+        {mapaDelitosActivo && delitosGeoJSON && (
+          <GeoJSONSource id="delitos" data={delitosGeoJSON}>
+            <Layer
+              id="delitos-puntos"
+              type="circle"
+              paint={{
+                'circle-radius': 5,
+                'circle-color': '#F26445',
+                'circle-opacity': 0.62,
+                'circle-stroke-width': 1,
+                'circle-stroke-color': '#FFFFFF',
+              }}
+            />
+          </GeoJSONSource>
+        )}
+
         {ubicacion && (
           // Punto celeste de la ubicacion actual. animated interpola entre
           // fixes, que llegan cada 5 s, para que no salte.
@@ -680,9 +726,72 @@ export default function MapaScreen({
       )}
 
       <View
+        style={[styles.menuContenedor, { top: insets.top + 8 }]}
+        pointerEvents="box-none"
+      >
+        <Pressable
+          style={styles.botonMenu}
+          onPress={() => setMenuAbierto((abierto) => !abierto)}
+          accessibilityRole="button"
+          accessibilityLabel={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
+          accessibilityState={{ expanded: menuAbierto }}
+        >
+          <IconoMenu />
+        </Pressable>
+        {menuAbierto && (
+          <View style={styles.menuDesplegable}>
+            <Pressable
+              style={styles.menuOpcion}
+              onPress={() => setMapaDelitosActivo((activo) => !activo)}
+              accessibilityRole="switch"
+              accessibilityLabel="Activar mapa de delitos"
+              accessibilityState={{ checked: mapaDelitosActivo }}
+            >
+              <Text style={styles.menuOpcionTexto}>Activar mapa de delitos</Text>
+              <View
+                style={[
+                  styles.menuInterruptor,
+                  mapaDelitosActivo && styles.menuInterruptorActivo,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.menuInterruptorPunto,
+                    mapaDelitosActivo && styles.menuInterruptorPuntoActivo,
+                  ]}
+                />
+              </View>
+            </Pressable>
+            {(cargandoDelitos || errorDelitos) && (
+              <Text
+                style={[
+                  styles.menuEstado,
+                  { paddingHorizontal: 16, paddingBottom: 10 },
+                ]}
+              >
+                {cargandoDelitos ? 'Cargando delitos…' : errorDelitos}
+              </Text>
+            )}
+            <View style={styles.menuSeparador} />
+            <Pressable
+              style={styles.menuOpcion}
+              onPress={() => {
+                setMenuAbierto(false);
+                setCuestionariosVisibles(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Responder cuestionarios"
+            >
+              <Text style={styles.menuOpcionTexto}>Responder cuestionarios</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      <View
         style={[
           styles.zonaInferior,
-          { paddingBottom: modo === 'ruta' ? 0 : insets.bottom + 16 },
+          { paddingBottom: insets.bottom + 16 },
         ]}
         pointerEvents="box-none"
       >
@@ -802,6 +911,10 @@ export default function MapaScreen({
           onCerrar={() => setPanel(null)}
         />
       )}
+      <CuestionariosScreen
+        visible={cuestionariosVisibles}
+        onCerrar={() => setCuestionariosVisibles(false)}
+      />
     </View>
   );
 }

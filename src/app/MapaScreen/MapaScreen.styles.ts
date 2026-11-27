@@ -42,6 +42,15 @@ export const styles = StyleSheet.create({
         fontWeight: '700',
         color: '#2B3039',
     },
+    resumenDestino: {
+        flex: 1,
+        gap: 2,
+    },
+    resumenEtiqueta: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#60646C',
+    },
     // Aviso rojo cuando no hay ubicacion; al pulsarlo se pide el acceso.
     avisoGps: {
         alignSelf: 'stretch',
@@ -81,6 +90,13 @@ export const styles = StyleSheet.create({
     },
     botonConfirmar: {
         flex: 1,
+        paddingVertical: 14,
+        borderRadius: 28,
+        alignItems: 'center',
+        backgroundColor: '#E8590C',
+        elevation: 8,
+    },
+    botonConfirmarDestino: {
         paddingVertical: 14,
         borderRadius: 28,
         alignItems: 'center',
@@ -182,10 +198,6 @@ export const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: '600',
         color: '#2B3039',
-    },
-    menuEstado: {
-        fontSize: 12,
-        color: '#60646C',
     },
     menuSeparador: {
         height: 1,

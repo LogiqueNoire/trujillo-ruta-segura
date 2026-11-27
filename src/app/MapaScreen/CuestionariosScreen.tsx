@@ -4,10 +4,12 @@ import {
   Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { enviarRespuestasUsabilidad } from '@/api/rutasegura';
 import { IconoAtras } from './Iconos';
 import { styles } from './CuestionariosScreen.styles';
 
@@ -15,97 +17,34 @@ type Cuestionario = {
   id: string;
   titulo: string;
   objetivo: string;
-  dimensiones?: { indice: number; titulo: string }[];
   items: string[];
 };
 
-const CUESTIONARIOS: Cuestionario[] = [
-  {
-    id: 'usabilidad',
-    titulo: 'Escala de usabilidad del sistema',
-    objetivo:
-      'El propósito es evaluar la usabilidad de la aplicación móvil',
-    items: [
-      'Creo que me gustaría utilizar este sistema con frecuencia.',
-      'Encontré el sistema innecesariamente complejo.',
-      'Me pareció que el sistema era fácil de usar.',
-      'Creo que necesitaría el apoyo de una persona técnica para poder utilizar este sistema.',
-      'Comprobé que las diversas funciones de este sistema estaban bien integradas.',
-      'Me pareció que había demasiada inconsistencia en este sistema.',
-      'Imagino que la mayoría de las personas aprenderían a utilizar este sistema muy rápidamente.',
-      'El sistema me resultó muy engorroso de usar.',
-      'Me sentí muy seguro al utilizar el sistema.',
-      'Necesité aprender muchas cosas antes de poder empezar a utilizar este sistema.',
-    ],
-  },
-  {
-    id: 'percepcion-inseguridad',
-    titulo: 'Percepción de inseguridad en el vecindario',
-    objetivo:
-      'El propósito es identificar el nivel de percepción de inseguridad en el vecindario',
-    dimensiones: [
-      { indice: 0, titulo: 'Miedo emocional al delito' },
-      { indice: 4, titulo: 'Frecuencia del miedo' },
-      { indice: 6, titulo: 'Magnitud del miedo' },
-    ],
-    items: [
-      'Siento miedo de ser víctima de un delito en mi vecindario.',
-      'Me preocupa mi seguridad al moverme por mi vecindario.',
-      'Siento temor cuando camino solo(a) por mi vecindario.',
-      'Me siento inseguro(a) cuando camino solo(a) por la noche en mi vecindario.',
-      'Frecuentemente siento miedo de ser víctima de un delito en mi vecindario.',
-      'Con frecuencia me preocupa la delincuencia en mi vecindario.',
-      'El miedo que siento por la delincuencia en mi vecindario es alto.',
-      'La posibilidad de ser víctima de un delito me genera mucho temor.',
-      'Me siento vulnerable a la inseguridad de mi vecindario.',
-      'La inseguridad en mi vecindario influye en mis decisiones diarias de movilidad.',
-    ],
-  },
-  {
-    id: 'conocimiento-crimen',
-    titulo: 'Nivel de conocimiento sobre el crimen',
-    objetivo:
-      'El propósito es identificar el nivel de conocimiento sobre el crimen',
-    dimensiones: [
-      { indice: 0, titulo: 'Conocimiento sobre zonas' },
-      { indice: 5, titulo: 'Conocimiento sobre rutas' },
-    ],
-    items: [
-      'Conozco los delitos frecuentes que se dan en mi zona.',
-      'Conozco cuáles son las zonas seguras en mi ciudad.',
-      'Conozco los horarios donde se cometen más delitos en mi zona.',
-      'Conozco las zonas de mi ciudad que presentan mayor riesgo de delincuencia.',
-      'Conozco cómo varía el nivel de seguridad entre las distintas zonas de mi ciudad.',
-      'Conozco cuáles son las rutas seguras en mi ciudad.',
-      'Conozco si han ocurrido delitos por mis rutas frecuentes.',
-      'Conozco rutas alternativas para evitar zonas de riesgo.',
-      'Conozco qué rutas son más seguras según el horario del día.',
-      'Conozco el nivel de seguridad de las rutas que utilizo con frecuencia.',
-    ],
-  },
-  {
-    id: 'seguridad-espacios-publicos',
-    titulo: 'Sensación de seguridad en espacios públicos',
-    objetivo:
-      'El propósito es identificar la sensación de seguridad en espacios públicos',
-    dimensiones: [
-      { indice: 0, titulo: 'Seguridad durante el desplazamiento' },
-      { indice: 5, titulo: 'Confianza en el entorno' },
-    ],
-    items: [
-      'Me siento seguro(a) al desplazarme por las rutas que utilizo con frecuencia.',
-      'Me siento seguro(a) al caminar por calles y avenidas de uso público.',
-      'Me siento seguro(a) cuando camino solo(a) durante la noche.',
-      'Me siento seguro(a) cuando camino por espacios públicos de mi ciudad.',
-      'Me siento tranquilo(a) al transitar por calles poco concurridas.',
-      'Siento confianza al utilizar parques, plazas y avenidas de mi ciudad.',
-      'Puedo desplazarme por la ciudad sin preocuparme constantemente por mi seguridad.',
-      'Considero que los espacios públicos que frecuento son seguros.',
-      'Considero que es poco probable ser víctima de un delito en espacios públicos.',
-      'En general, me siento protegido(a) cuando utilizo espacios públicos.',
-    ],
-  },
-];
+const CUESTIONARIO_USABILIDAD: Cuestionario = {
+  id: 'usabilidad',
+  titulo: 'Escala de usabilidad del sistema',
+  objetivo: 'Evaluar la usabilidad de la aplicación móvil',
+  items: [
+    'Creo que me gustaría utilizar este sistema con frecuencia.',
+    'Encontré el sistema innecesariamente complejo.',
+    'Me pareció que el sistema era fácil de usar.',
+    'Creo que necesitaría el apoyo de una persona técnica para poder utilizar este sistema.',
+    'Comprobé que las diversas funciones de este sistema estaban bien integradas.',
+    'Me pareció que había demasiada inconsistencia en este sistema.',
+    'Imagino que la mayoría de las personas aprenderían a utilizar este sistema muy rápidamente.',
+    'El sistema me resultó muy engorroso de usar.',
+    'Me sentí muy seguro al utilizar el sistema.',
+    'Necesité aprender muchas cosas antes de poder empezar a utilizar este sistema.',
+  ],
+};
+
+const VERSION_CONSENTIMIENTO = '2026-11-27-v2';
+const CUESTIONARIOS = [CUESTIONARIO_USABILIDAD];
+
+type EstadoEnvio = {
+  tipo: 'exito' | 'error';
+  mensaje: string;
+};
 
 const OPCIONES = [
   'Totalmente en desacuerdo',
@@ -124,17 +63,37 @@ export function CuestionariosScreen({
 }) {
   const [seleccionadoId, setSeleccionadoId] = useState<string | null>(null);
   const [valoraciones, setValoraciones] = useState<(number | null)[]>([]);
+  const [nombreParticipante, setNombreParticipante] = useState('');
+  const [consentimiento, setConsentimiento] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [estadoEnvio, setEstadoEnvio] = useState<EstadoEnvio | null>(null);
 
   const cuestionario =
     CUESTIONARIOS.find((item) => item.id === seleccionadoId) ?? null;
   const completadas = valoraciones.filter((valor) => valor !== null).length;
+  const respuestas = valoraciones.every(
+    (valor): valor is number => valor !== null,
+  )
+    ? valoraciones
+    : null;
+  const puedeEnviar =
+    respuestas !== null &&
+    nombreParticipante.trim().length > 0 &&
+    consentimiento &&
+    !enviando &&
+    estadoEnvio?.tipo !== 'exito';
 
   const volverALista = () => {
+    if (enviando) return;
     setSeleccionadoId(null);
     setValoraciones([]);
+    setNombreParticipante('');
+    setConsentimiento(false);
+    setEstadoEnvio(null);
   };
 
   const cerrar = () => {
+    if (enviando) return;
     volverALista();
     onCerrar();
   };
@@ -142,6 +101,35 @@ export function CuestionariosScreen({
   const seleccionar = (id: string) => {
     setSeleccionadoId(id);
     setValoraciones(Array(10).fill(null));
+    setNombreParticipante('');
+    setConsentimiento(false);
+    setEstadoEnvio(null);
+  };
+
+  const enviar = async () => {
+    if (!puedeEnviar || !respuestas) return;
+    setEnviando(true);
+    setEstadoEnvio(null);
+    try {
+      await enviarRespuestasUsabilidad(
+        nombreParticipante.trim(),
+        respuestas,
+        VERSION_CONSENTIMIENTO,
+      );
+      setEstadoEnvio({
+        tipo: 'exito',
+        mensaje: 'Respuestas enviadas. Gracias por participar.',
+      });
+    } catch (error) {
+      console.error('[cuestionarios] no se pudieron enviar las respuestas', error);
+      setEstadoEnvio({
+        tipo: 'error',
+        mensaje:
+          'No se pudieron enviar las respuestas. Revisa tu conexión e inténtalo nuevamente.',
+      });
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
@@ -187,12 +175,26 @@ export function CuestionariosScreen({
             >
               <Text style={styles.tituloCuestionario}>{cuestionario.titulo}</Text>
               <Text style={styles.instrucciones}>
-                {cuestionario.objetivo}. La información es confidencial y se
-                utilizará con fines académicos para optar el título de Ingeniero
-                de Computación y Sistemas de la Universidad Privada Antenor
-                Orrego. No solicitamos datos personales. Marca una respuesta por
-                afirmación.
+                {cuestionario.objetivo}. Marca una respuesta por afirmación.
               </Text>
+              <View style={styles.campoNombre}>
+                <Text style={styles.etiquetaNombre}>Nombre completo</Text>
+                <TextInput
+                  style={styles.inputNombre}
+                  value={nombreParticipante}
+                  onChangeText={(nombre) => {
+                    setNombreParticipante(nombre);
+                    setEstadoEnvio(null);
+                    setConsentimiento(false);
+                  }}
+                  placeholder="Escribe tu nombre"
+                  placeholderTextColor="#8A8F98"
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  maxLength={100}
+                  accessibilityLabel="Nombre completo, obligatorio"
+                />
+              </View>
               <Text style={styles.progreso}>
                 {completadas} de {cuestionario.items.length} afirmaciones respondidas
               </Text>
@@ -202,16 +204,8 @@ export function CuestionariosScreen({
               </Text>
 
               {cuestionario.items.map((item, indice) => {
-                const dimension = cuestionario.dimensiones?.find(
-                  (grupo) => grupo.indice === indice,
-                );
                 return (
                   <Fragment key={`${cuestionario.id}-${indice}`}>
-                    {dimension && (
-                      <Text style={styles.dimensionTitulo}>
-                        {dimension.titulo}
-                      </Text>
-                    )}
                     <View style={styles.tarjetaItem}>
                       <Text style={styles.textoItem}>
                         {indice + 1}. {item}
@@ -233,6 +227,7 @@ export function CuestionariosScreen({
                                     i === indice ? valor : actual,
                                   ),
                                 );
+                                setEstadoEnvio(null);
                               }}
                               accessibilityRole="radio"
                               accessibilityLabel={`${opcion}. Afirmación ${indice + 1}`}
@@ -254,22 +249,77 @@ export function CuestionariosScreen({
                   </Fragment>
                 );
               })}
+              <View style={styles.consentimiento}>
+                <Text style={styles.consentimientoTitulo}>
+                  Consentimiento informado
+                </Text>
+                <Text style={styles.consentimientoTexto}>
+                  Tu participación es voluntaria. Se solicitará tu nombre y,
+                  si aceptas, se enviará junto con tus respuestas por correo a
+                  leandromauricci@gmail.com. La información será utilizada para
+                  la tesis para optar el título de Ingeniero de Computación y
+                  Sistemas de la Universidad Privada Antenor Orrego y para
+                  mejorar la aplicación RutaSegura. El responsable la tratará
+                  confidencialmente y solo para esos fines. Puedes cerrar el
+                  cuestionario antes de enviarlo si no deseas participar.
+                </Text>
+                <Pressable
+                  style={styles.consentimientoFila}
+                  onPress={() => {
+                    setConsentimiento((aceptado) => !aceptado);
+                    setEstadoEnvio(null);
+                  }}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="Acepto participar y autorizo el uso de mis respuestas para la tesis y la mejora de RutaSegura"
+                  accessibilityState={{ checked: consentimiento }}
+                >
+                  <View
+                    style={[
+                      styles.consentimientoCasilla,
+                      consentimiento && styles.consentimientoCasillaActiva,
+                    ]}
+                  >
+                    {consentimiento ? (
+                      <Text style={styles.consentimientoMarca}>✓</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.consentimientoTexto}>
+                    He leído la información y acepto participar. Autorizo el uso
+                    de mis respuestas para los fines descritos.
+                  </Text>
+                </Pressable>
+              </View>
             </ScrollView>
 
             <View style={styles.pie}>
               <Pressable
-                style={[styles.botonEnviar, styles.botonEnviarDesactivado]}
-                disabled
+                style={[
+                  styles.botonEnviar,
+                  !puedeEnviar && styles.botonEnviarDesactivado,
+                ]}
+                onPress={enviar}
+                disabled={!puedeEnviar}
                 accessibilityRole="button"
-                accessibilityLabel="Enviar respuesta"
-                accessibilityState={{ disabled: true }}
+                accessibilityLabel={enviando ? 'Enviando respuestas' : 'Enviar respuestas'}
+                accessibilityState={{ disabled: !puedeEnviar }}
               >
-                <Text style={styles.botonEnviarTexto}>Enviar respuesta</Text>
+                <Text style={styles.botonEnviarTexto}>
+                  {enviando ? 'Enviando…' : 'Enviar respuestas'}
+                </Text>
               </Pressable>
-              <Text style={styles.ayudaEnviar}>
-                El envío está desactivado. Las respuestas no se guardan ni se
-                envían.
-              </Text>
+              {estadoEnvio ? (
+                <Text
+                  style={[
+                    styles.estadoEnvio,
+                    estadoEnvio.tipo === 'exito'
+                      ? styles.estadoEnvioExito
+                      : styles.estadoEnvioError,
+                  ]}
+                  accessibilityRole={estadoEnvio.tipo === 'error' ? 'alert' : 'text'}
+                >
+                  {estadoEnvio.mensaje}
+                </Text>
+              ) : null}
             </View>
           </>
         ) : (
@@ -279,8 +329,8 @@ export function CuestionariosScreen({
           >
             <Text style={styles.tituloCuestionario}>Responder cuestionarios</Text>
             <Text style={styles.instrucciones}>
-              Puedes completar los cuestionarios, pero las respuestas no se
-              guardan ni se envían porque el envío está desactivado.
+              Por ahora solo está disponible la Escala de usabilidad del
+              sistema.
             </Text>
             {CUESTIONARIOS.map((item) => (
               <Pressable

@@ -115,3 +115,11 @@ python scripts/generar-lugares.py
 ```
 
 La barra «¿A dónde deseas ir?» abre un panel con los campos **De** y **A**; cada resultado muestra su distancia desde el punto de salida. El nombre sobre el pin sale de las etiquetas de calles del propio mapa (sin internet); el índice no tiene numeración de predios, así que no se muestra el número de puerta.
+
+La capa de delitos también está empaquetada para funcionar sin conexión. Para actualizar `src/data/delitos.json` desde `back/datos/delitos_limpios.csv`, ejecuta desde la raíz de este proyecto:
+
+```bash
+python scripts/generar-delitos.py
+```
+
+El cálculo de rutas sí requiere conexión con el servidor.

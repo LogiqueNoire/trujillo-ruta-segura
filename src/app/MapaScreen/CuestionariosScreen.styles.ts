@@ -62,6 +62,24 @@ export const styles = StyleSheet.create({
     lineHeight: 21,
     color: '#4B5058',
   },
+  campoNombre: {
+    gap: 6,
+  },
+  etiquetaNombre: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#2B3039',
+  },
+  inputNombre: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#C9CDD4',
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    fontSize: 15,
+    color: '#2B3039',
+  },
   progreso: {
     marginTop: 4,
     fontSize: 14,
@@ -72,12 +90,6 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     color: '#60646C',
-  },
-  dimensionTitulo: {
-    marginTop: 6,
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#2F6FEB',
   },
   tarjetaItem: {
     padding: 14,
@@ -143,10 +155,61 @@ export const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  ayudaEnviar: {
+  consentimiento: {
+    padding: 14,
+    gap: 10,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D9DCE2',
+  },
+  consentimientoTitulo: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#2B3039',
+  },
+  consentimientoTexto: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#4B5058',
+  },
+  consentimientoFila: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingTop: 4,
+  },
+  consentimientoCasilla: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#8A8F98',
+    borderRadius: 5,
+    backgroundColor: '#FFFFFF',
+  },
+  consentimientoCasillaActiva: {
+    borderColor: '#1F9D55',
+    backgroundColor: '#1F9D55',
+  },
+  consentimientoMarca: {
+    fontSize: 17,
+    lineHeight: 20,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  estadoEnvio: {
     textAlign: 'center',
-    fontSize: 12,
-    color: '#60646C',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  estadoEnvioExito: {
+    color: '#187B43',
+  },
+  estadoEnvioError: {
+    color: '#B00020',
   },
   tarjetaCuestionario: {
     padding: 16,

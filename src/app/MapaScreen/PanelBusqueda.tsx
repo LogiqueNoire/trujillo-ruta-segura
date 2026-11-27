@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   BackHandler,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,6 +39,7 @@ type Props = {
   ubicacion: Punto | null;
   recientes: Lugar[];
   onElegir: (campo: Campo, lugar: Lugar) => void;
+  onSeleccionarEnMapa: (campo: Campo) => void;
   onMiUbicacion: () => void;
   onCerrar: () => void;
 };
@@ -54,6 +56,7 @@ export function PanelBusqueda({
   ubicacion,
   recientes,
   onElegir,
+  onSeleccionarEnMapa,
   onMiUbicacion,
   onCerrar,
 }: Props) {
@@ -112,6 +115,10 @@ export function PanelBusqueda({
           autoFocus={campoInicial === 'de'}
           onFocus={() => setActivo('de')}
           onChangeText={(t) => escribir('de', t)}
+          onSeleccionarEnMapa={() => {
+            Keyboard.dismiss();
+            onSeleccionarEnMapa('de');
+          }}
         />
         <CampoBusqueda
           valor={textos.a}
@@ -121,6 +128,10 @@ export function PanelBusqueda({
           autoFocus={campoInicial === 'a'}
           onFocus={() => setActivo('a')}
           onChangeText={(t) => escribir('a', t)}
+          onSeleccionarEnMapa={() => {
+            Keyboard.dismiss();
+            onSeleccionarEnMapa('a');
+          }}
         />
       </View>
 
@@ -195,6 +206,7 @@ function CampoBusqueda({
   autoFocus,
   onFocus,
   onChangeText,
+  onSeleccionarEnMapa,
 }: {
   valor: string;
   activo: boolean;
@@ -203,6 +215,7 @@ function CampoBusqueda({
   autoFocus: boolean;
   onFocus: () => void;
   onChangeText: (t: string) => void;
+  onSeleccionarEnMapa: () => void;
 }) {
   return (
     <View style={[styles.campo, activo && styles.campoActivo]}>
@@ -220,7 +233,15 @@ function CampoBusqueda({
         returnKeyType="search"
         accessibilityLabel={placeholder}
       />
-      <PinMini tipo={tipo} />
+      <Pressable
+        style={styles.pinAccion}
+        onPress={onSeleccionarEnMapa}
+        accessibilityRole="button"
+        accessibilityLabel={`Elegir punto de ${tipo === 'salida' ? 'salida' : 'llegada'} en el mapa`}
+        hitSlop={4}
+      >
+        <PinMini tipo={tipo} />
+      </Pressable>
     </View>
   );
 }
@@ -336,6 +357,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: '#1A1A1A',
+  },
+  pinAccion: {
+    width: 40,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   lista: {
     flex: 1,

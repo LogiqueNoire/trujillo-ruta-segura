@@ -135,6 +135,30 @@ export async function obtenerDelitos(signal?: AbortSignal): Promise<GeoJSONDelit
   return data;
 }
 
+export async function enviarRespuestasUsabilidad(
+  nombre: string,
+  respuestas: number[],
+  versionConsentimiento: string,
+): Promise<void> {
+  const res = await fetch(`${baseUrl()}/api/cuestionarios/usabilidad`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      cuestionario: 'sus-v1',
+      nombre,
+      respuestas,
+      consentimiento: {
+        aceptado: true,
+        version: versionConsentimiento,
+      },
+    }),
+  });
+  const data = await parseJson<{ ok: boolean }>(res);
+  if (!res.ok || data.ok !== true) {
+    throw new Error(data.error || `No se pudieron enviar las respuestas (${res.status})`);
+  }
+}
+
 export function apiBaseUrl(): string {
   return baseUrl();
 }

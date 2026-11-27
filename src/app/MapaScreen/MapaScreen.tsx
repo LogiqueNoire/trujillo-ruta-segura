@@ -16,10 +16,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   calcularRuta,
-  obtenerDelitos,
   type GeoJSONDelitos,
   type RespuestaRuta,
 } from '@/api/rutasegura';
+import delitosOffline from '@/data/delitos.json';
 import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
 import { type Lugar } from '@/utils/buscar';
@@ -128,14 +128,13 @@ export default function MapaScreen({
   const [pantalla, setPantalla] = useState<Proyecciones>(SIN_PROYECCION);
 
   const [calculando, setCalculando] = useState(false);
+  const [destinoConfirmado, setDestinoConfirmado] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
   const [errorRuta, setErrorRuta] = useState<AvisoError | null>(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [mapaDelitosActivo, setMapaDelitosActivo] = useState(false);
-  const [delitosGeoJSON, setDelitosGeoJSON] = useState<GeoJSONDelitos | null>(null);
-  const [cargandoDelitos, setCargandoDelitos] = useState(false);
-  const [errorDelitos, setErrorDelitos] = useState<string | null>(null);
   const [cuestionariosVisibles, setCuestionariosVisibles] = useState(false);
+  const delitosGeoJSON = delitosOffline as GeoJSONDelitos;
 
   // Panel de busqueda abierto y el campo (De o A) que tiene el foco.
   const [panel, setPanel] = useState<Campo | null>(null);
@@ -167,24 +166,6 @@ export default function MapaScreen({
   const centrado = useRef(false);
   // El usuario ya movio el mapa a mano: el primer fix no debe quitarselo.
   const usuarioMovio = useRef(false);
-
-  useEffect(() => {
-    if (!mapaDelitosActivo || delitosGeoJSON) return;
-    const controller = new AbortController();
-    setCargandoDelitos(true);
-    setErrorDelitos(null);
-    obtenerDelitos(controller.signal)
-      .then(setDelitosGeoJSON)
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        console.log('[mapa] no se pudieron cargar los delitos', error);
-        setErrorDelitos(
-          error instanceof Error ? error.message : 'No se pudo cargar el mapa de delitos',
-        );
-      })
-      .finally(() => setCargandoDelitos(false));
-    return () => controller.abort();
-  }, [mapaDelitosActivo, delitosGeoJSON]);
 
   // Mueve el mapa, y con el el pin centrado, hasta un punto.
   const irA = useCallback((p: Punto, zoom?: number) => {
@@ -314,6 +295,7 @@ export default function MapaScreen({
       centroRef.current = ajustarALimites({ lat, lon });
       if (userInteraction) {
         usuarioMovio.current = true;
+        if (modo === 'destino') setDestinoConfirmado(false);
         // Si mueve el mapa a mano, el nombre elegido ya no describe el pin.
         nombreElegido.current = null;
       }
@@ -360,6 +342,7 @@ export default function MapaScreen({
     setNombreSalida(nombrePin);
     setPantalla(SIN_PROYECCION);
     setErrorRuta(null);
+    setDestinoConfirmado(false);
     setModo('destino');
   };
 
@@ -368,7 +351,27 @@ export default function MapaScreen({
     salidaRef.current = punto;
     setSalida(punto);
     setNombreSalida(nombre);
+    setDestinoConfirmado(false);
     reproyectar();
+  };
+
+  const seleccionarEnMapa = (campo: Campo) => {
+    setPanel(null);
+    setErrorRuta(null);
+    usuarioMovio.current = true;
+
+    if (campo === 'de') {
+      if (modo === 'destino') {
+        salidaRef.current = null;
+        setSalida(null);
+        setDestinoConfirmado(false);
+        setModo('salida');
+      }
+      return;
+    }
+
+    if (modo === 'salida') establecerDestino();
+    else setDestinoConfirmado(false);
   };
 
   // Vuelve a mover la salida, dejando el pin donde estaba fijada. Se llega aqui
@@ -383,6 +386,7 @@ export default function MapaScreen({
     setRuta(null);
     setPantalla(SIN_PROYECCION);
     setErrorRuta(null);
+    setDestinoConfirmado(false);
     setModo('salida');
     nombrarCentro(nombreSalida);
     irA(salida);
@@ -396,6 +400,7 @@ export default function MapaScreen({
     setPantalla((p) => ({ ...p, destino: null }));
     setRuta(null);
     setErrorRuta(null);
+    setDestinoConfirmado(false);
     setModo('destino');
     nombrarCentro(nombreDestino);
     irA(destinoFijo);
@@ -408,6 +413,7 @@ export default function MapaScreen({
     setDestinoFijo(null);
     setNombreSalida('');
     setNombreDestino('');
+    setDestinoConfirmado(false);
     setPantalla(SIN_PROYECCION);
     setRuta(null);
     setErrorRuta(null);
@@ -429,6 +435,7 @@ export default function MapaScreen({
     if (campo === 'a') {
       guardar(lugar);
       if (modo === 'salida') establecerDestino();
+      setDestinoConfirmado(false);
       nombrarCentro(lugar.n);
       irA(punto, ZOOM_DESTINO);
     } else if (modo === 'salida') {
@@ -447,8 +454,15 @@ export default function MapaScreen({
     else fijarSalidaEn(ubicacion, NOMBRE_UBICACION);
   };
 
+  const confirmarLlegada = () => {
+    if (modo !== 'destino' || !salida || ubicacionesCoinciden) return;
+    setNombreDestino(nombrePin);
+    setDestinoConfirmado(true);
+    setErrorRuta(null);
+  };
+
   const calcular = () => {
-    if (modo !== 'destino' || !salida || calculando) return;
+    if (modo !== 'destino' || !salida || !destinoConfirmado || calculando) return;
     const meta = centroRef.current;
     if (distanciaM(salida, meta) < MIN_DISTANCIA_M) {
       setErrorRuta(AVISO_DESTINO_CERCA);
@@ -493,6 +507,10 @@ export default function MapaScreen({
   const corta = ruta?.rutas.corta;
   // En 'salida' la salida es el centro; despues, la fijada.
   const origen = salida ?? centro;
+  const ubicacionesCoinciden =
+    modo === 'destino' &&
+    salida != null &&
+    distanciaM(salida, centro) < MIN_DISTANCIA_M;
 
   // Un error de ruta tiene prioridad sobre el aviso de GPS.
   const sinGps = estadoGps === 'gps-apagado' || estadoGps === 'sin-permiso';
@@ -532,7 +550,7 @@ export default function MapaScreen({
           minZoom={ZOOM_MINIMO}
         />
 
-        {mapaDelitosActivo && delitosGeoJSON && (
+        {mapaDelitosActivo && (
           <GeoJSONSource id="delitos" data={delitosGeoJSON}>
             <Layer
               id="delitos-puntos"
@@ -704,9 +722,12 @@ export default function MapaScreen({
                 accessibilityLabel={`Destino: ${nombrePin}. Pulsa para cambiarlo`}
               >
                 <PinMini tipo="destino" />
-                <Text style={styles.resumenNombre} numberOfLines={1}>
-                  {nombrePin}
-                </Text>
+                <View style={styles.resumenDestino}>
+                  <Text style={styles.resumenEtiqueta}>A dónde ir</Text>
+                  <Text style={styles.resumenNombre} numberOfLines={1}>
+                    {nombrePin}
+                  </Text>
+                </View>
               </Pressable>
             </View>
           )}
@@ -762,16 +783,6 @@ export default function MapaScreen({
                 />
               </View>
             </Pressable>
-            {(cargandoDelitos || errorDelitos) && (
-              <Text
-                style={[
-                  styles.menuEstado,
-                  { paddingHorizontal: 16, paddingBottom: 10 },
-                ]}
-              >
-                {cargandoDelitos ? 'Cargando delitos…' : errorDelitos}
-              </Text>
-            )}
             <View style={styles.menuSeparador} />
             <Pressable
               style={styles.menuOpcion}
@@ -831,25 +842,39 @@ export default function MapaScreen({
           <>
             <View style={styles.pista}>
               <Text style={styles.pistaTexto}>
-                Mueve el mapa para ajustar el destino
+                {ubicacionesCoinciden
+                  ? 'El destino debe ser distinto a la salida'
+                  : 'Mueve el mapa para ajustar el destino'}
               </Text>
             </View>
-            <Pressable
-              style={[styles.botonCalcular, calculando && styles.botonCalcularOcupado]}
-              onPress={calcular}
-              disabled={calculando}
-              accessibilityRole="button"
-              accessibilityLabel="Calcular ruta segura"
-            >
-              {calculando ? (
-                <View style={styles.cargando}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.botonCalcularTexto}>Calculando</Text>
-                </View>
-              ) : (
-                <Text style={styles.botonCalcularTexto}>Calcular ruta segura</Text>
-              )}
-            </Pressable>
+            {!ubicacionesCoinciden && !destinoConfirmado && (
+              <Pressable
+                style={styles.botonConfirmarDestino}
+                onPress={confirmarLlegada}
+                accessibilityRole="button"
+                accessibilityLabel="Confirmar punto de llegada"
+              >
+                <Text style={styles.botonConfirmarTexto}>Confirmar llegada</Text>
+              </Pressable>
+            )}
+            {!ubicacionesCoinciden && destinoConfirmado && (
+              <Pressable
+                style={[styles.botonCalcular, calculando && styles.botonCalcularOcupado]}
+                onPress={calcular}
+                disabled={calculando}
+                accessibilityRole="button"
+                accessibilityLabel="Calcular ruta segura"
+              >
+                {calculando ? (
+                  <View style={styles.cargando}>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.botonCalcularTexto}>Calculando</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.botonCalcularTexto}>Calcular ruta segura</Text>
+                )}
+              </Pressable>
+            )}
           </>
         )}
 
@@ -907,6 +932,7 @@ export default function MapaScreen({
           ubicacion={ubicacion}
           recientes={recientes}
           onElegir={elegirDeBuscador}
+          onSeleccionarEnMapa={seleccionarEnMapa}
           onMiUbicacion={elegirMiUbicacion}
           onCerrar={() => setPanel(null)}
         />

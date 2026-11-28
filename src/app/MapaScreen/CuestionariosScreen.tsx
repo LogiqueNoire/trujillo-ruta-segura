@@ -122,10 +122,13 @@ export function CuestionariosScreen({
       });
     } catch (error) {
       console.error('[cuestionarios] no se pudieron enviar las respuestas', error);
+      const motivo =
+        error instanceof Error ? error.message : 'Error desconocido.';
       setEstadoEnvio({
         tipo: 'error',
-        mensaje:
-          'No se pudieron enviar las respuestas. Revisa tu conexión e inténtalo nuevamente.',
+        mensaje: motivo.startsWith('No se pudieron enviar las respuestas')
+          ? motivo
+          : `No se pudieron enviar las respuestas. ${motivo}`,
       });
     } finally {
       setEnviando(false);
@@ -254,14 +257,15 @@ export function CuestionariosScreen({
                   Consentimiento informado
                 </Text>
                 <Text style={styles.consentimientoTexto}>
-                  Tu participación es voluntaria. Se solicitará tu nombre y,
-                  si aceptas, se enviará junto con tus respuestas por correo a
-                  leandromauricci@gmail.com. La información será utilizada para
-                  la tesis para optar el título de Ingeniero de Computación y
-                  Sistemas de la Universidad Privada Antenor Orrego y para
-                  mejorar la aplicación RutaSegura. El responsable la tratará
-                  confidencialmente y solo para esos fines. Puedes cerrar el
-                  cuestionario antes de enviarlo si no deseas participar.
+                  Tu participación es voluntaria. Si aceptas, el nombre que
+                  indiques y tus respuestas se enviarán por correo electrónico
+                  al responsable y se utilizarán para la tesis para optar el
+                  título de Ingeniero de Computación y Sistemas de la
+                  Universidad Privada Antenor Orrego y para mejorar la
+                  aplicación RutaSegura. El responsable tratará esta
+                  información confidencialmente y solo para esos fines. Puedes
+                  cerrar el cuestionario antes de enviarlo si no deseas
+                  participar.
                 </Text>
                 <Pressable
                   style={styles.consentimientoFila}

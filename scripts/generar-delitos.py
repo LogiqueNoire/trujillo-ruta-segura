@@ -20,6 +20,16 @@ def generar() -> int:
         faltantes = requeridas - columnas
         if faltantes:
             raise ValueError(f"Faltan columnas en {FUENTE}: {', '.join(sorted(faltantes))}")
+        opcionales = {
+            "modalidad": "modalidad",
+            "tipo_via": "tipo_via",
+            "turno": "turno",
+        }
+        disponibles = {
+            salida: fuente
+            for salida, fuente in opcionales.items()
+            if fuente in columnas
+        }
 
         for fila in filas:
             try:
@@ -38,13 +48,18 @@ def generar() -> int:
                 and LIMITES["lon_min"] <= lon <= LIMITES["lon_max"]
             ):
                 continue
+            propiedades = {
+                "tipo": fila["tipo_delito"],
+                "fecha": fila["fecha"],
+            }
+            for salida, fuente in disponibles.items():
+                valor = (fila.get(fuente) or "").strip()
+                if valor and valor.lower() not in {"null", "none", "nan", "—", "-"}:
+                    propiedades[salida] = valor
             features.append(
                 {
                     "type": "Feature",
-                    "properties": {
-                        "tipo": fila["tipo_delito"],
-                        "fecha": fila["fecha"],
-                    },
+                    "properties": propiedades,
                     "geometry": {
                         "type": "Point",
                         "coordinates": [lon, lat],

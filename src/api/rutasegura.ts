@@ -12,7 +12,13 @@ export type GeoJSONDelitos = {
   type: 'FeatureCollection';
   features: {
     type: 'Feature';
-    properties: { tipo: string; fecha: string };
+    properties: {
+      tipo?: string;
+      fecha?: string;
+      turno?: string;
+      modalidad?: string;
+      tipo_via?: string;
+    };
     geometry: { type: 'Point'; coordinates: [number, number] };
   }[];
 };

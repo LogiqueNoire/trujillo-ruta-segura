@@ -10,7 +10,7 @@ import {
   type StyleSpecification,
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LayoutChangeEvent,
   NativeSyntheticEvent,
@@ -19,6 +19,7 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   Text,
   View,
 } from 'react-native';
@@ -33,6 +34,8 @@ import delitosOffline from '@/data/delitos.json';
 import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
 import { type Lugar } from '@/utils/buscar';
+import { fechaDelito, textoDelito } from '@/utils/delitos';
+import { hayRutaAlternativa, rutasSonPracticamenteIguales } from '@/utils/rutas';
 import {
   AVISO_DESTINO_CERCA,
   describirErrorRuta,
@@ -43,141 +46,88 @@ import {
   CENTRO_CIUDAD,
   dentroDeTrujillo,
   distanciaM,
+  formatearDistancia,
   LIMITES_MAPA,
   type Punto,
 } from '@/utils/geo';
 import trujilloStyle from '@/assets/maps/trujillo-style.json';
-import { IconoLupa, IconoMenu, IconoNavegar, PinMini } from './Iconos';
+import { IconoLupa, IconoMenu, IconoNavegar, IconoOpcionMenu, PinMini } from './Iconos';
 import { styles } from './MapaScreen.styles';
 import { CuestionariosScreen } from './CuestionariosScreen';
 import { type Campo, PanelBusqueda } from './PanelBusqueda';
 import { PinAnclado, PinCentrado } from './Pin';
 
-const style = {
-  ...trujilloStyle,
-  layers: [trujilloStyle.layers[0]],
-} as StyleSpecification;
-
-type PaletaMapa = {
-  fondo: string;
-  terreno: string;
-  manzanas: string;
-  parques: string;
-  agua: string;
-  cursoAgua: string;
-  edificios: string;
-  calles: string;
-  avenidas: string;
-  texto: string;
-  halo: string;
-  barrios: string;
-};
-
-const PALETA_CLARA: PaletaMapa = {
-  fondo: '#f2efe9',
-  terreno: '#dfe8d5',
-  manzanas: '#e8e4dc',
-  parques: '#b8d9b0',
-  agua: '#9ecae1',
-  cursoAgua: '#7db7d8',
-  edificios: '#d9d2c5',
-  calles: '#ffffff',
-  avenidas: '#f4a261',
-  texto: '#222222',
-  halo: '#ffffff',
-  barrios: '#7a8288',
-};
-
-const PALETA_CONTRASTE: PaletaMapa = {
-  fondo: '#ffffff',
-  terreno: '#e3eedb',
-  manzanas: '#fffaf0',
-  parques: '#acd99d',
-  agua: '#a9d8f2',
-  cursoAgua: '#3784aa',
-  edificios: '#d1ccc1',
-  calles: '#ffffff',
-  avenidas: '#e87522',
-  texto: '#202124',
-  halo: '#ffffff',
-  barrios: '#39434c',
-};
-
-const PALETA_NOCTURNA: PaletaMapa = {
-  fondo: '#151a22',
-  terreno: '#212b24',
-  manzanas: '#292c31',
-  parques: '#263d2b',
-  agua: '#17344a',
-  cursoAgua: '#4d87a5',
-  edificios: '#3a3f46',
-  calles: '#737b86',
-  avenidas: '#d98250',
-  texto: '#f5f7fa',
-  halo: '#151a22',
-  barrios: '#d1d6dc',
-};
-
-function crearEstiloMapa(paleta: PaletaMapa): StyleSpecification {
-  const estilo = JSON.parse(
-    JSON.stringify(trujilloStyle),
-  ) as StyleSpecification;
-  const overrides: Record<string, Record<string, string>> = {
-    background: { 'background-color': paleta.fondo },
-    landcover: { 'fill-color': paleta.terreno },
-    landuse: { 'fill-color': paleta.manzanas },
-    park: { 'fill-color': paleta.parques },
-    water: { 'fill-color': paleta.agua },
-    waterway: { 'line-color': paleta.cursoAgua },
-    buildings: {
-      'fill-color': paleta.edificios,
-      'fill-outline-color': paleta.edificios,
-    },
-    roads: { 'line-color': paleta.calles },
-    'roads-major': { 'line-color': paleta.avenidas },
-    'road-label-minor': {
-      'text-color': paleta.texto,
-      'text-halo-color': paleta.halo,
-    },
-    'road-label-major': {
-      'text-color': paleta.texto,
-      'text-halo-color': paleta.halo,
-    },
-    'place-neighborhood': {
-      'text-color': paleta.barrios,
-      'text-halo-color': paleta.halo,
-    },
+const style = trujilloStyle as StyleSpecification;
+const darkStyle = (() => {
+  const dark = JSON.parse(JSON.stringify(trujilloStyle)) as StyleSpecification;
+  const colores: Record<string, Record<string, string>> = {
+    background: { 'background-color': '#151a22' },
+    landcover: { 'fill-color': '#212b24' },
+    landuse: { 'fill-color': '#292c31' },
+    park: { 'fill-color': '#263d2b' },
+    water: { 'fill-color': '#17344a' },
+    waterway: { 'line-color': '#4d87a5' },
+    buildings: { 'fill-color': '#3a3f46', 'fill-outline-color': '#3a3f46' },
+    roads: { 'line-color': '#737b86' },
+    'roads-major': { 'line-color': '#d98250' },
+    'road-label-minor': { 'text-color': '#f5f7fa', 'text-halo-color': '#151a22' },
+    'road-label-major': { 'text-color': '#f5f7fa', 'text-halo-color': '#151a22' },
+    'place-neighborhood': { 'text-color': '#d1d6dc', 'text-halo-color': '#151a22' },
   };
-
-  for (const layer of estilo.layers) {
-    const colors = overrides[layer.id];
-    if (colors && 'paint' in layer && layer.paint) {
-      Object.assign(layer.paint, colors);
+  for (const layer of dark.layers) {
+    if ('paint' in layer && layer.paint && colores[layer.id]) {
+      Object.assign(layer.paint, colores[layer.id]);
     }
   }
-  return estilo;
-}
+  return dark;
+})();
 
-const ESTILOS_MAPA = [
-  { id: 'claro', nombre: 'Claro', paleta: PALETA_CLARA, estilo: style },
-  {
-    id: 'contraste',
-    nombre: 'Contraste',
-    paleta: PALETA_CONTRASTE,
-    estilo: crearEstiloMapa(PALETA_CONTRASTE),
-  },
-  {
-    id: 'nocturno',
-    nombre: 'Noche',
-    paleta: PALETA_NOCTURNA,
-    estilo: crearEstiloMapa(PALETA_NOCTURNA),
-  },
+const CAPAS_NOMBRE_CALLE = ['road-label-minor', 'road-label-major'];
+const VISTAS_DELITOS = [
+  { id: 'puntos', nombre: 'Puntos' },
+  { id: 'calor', nombre: 'Calor' },
 ] as const;
-type EstiloMapaId = (typeof ESTILOS_MAPA)[number]['id'];
-const CAPAS_NOMBRE_CALLE = ESTILOS_MAPA.flatMap(({ id }) => [
-  `${id}-road-label-minor`,
-  `${id}-road-label-major`,
-]);
+type VistaDelitos = (typeof VISTAS_DELITOS)[number]['id'];
+const FORMATO_PORCENTAJE = new Intl.NumberFormat('es-PE', {
+  maximumFractionDigits: 1,
+});
+
+function indicacionesRuta(coordenadas: [number, number][]): string[] {
+  if (coordenadas.length < 2) return [];
+  const pasos: string[] = [];
+  let metros = 0;
+  let tramoDesdeGiro = 0;
+  let anterior: [number, number] | null = null;
+  const vector = (a: [number, number], b: [number, number]): [number, number] => [
+    (b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180),
+    b[1] - a[1],
+  ];
+  for (let i = 1; i < coordenadas.length; i++) {
+    const a = coordenadas[i - 1];
+    const b = coordenadas[i];
+    const actual = vector(a, b);
+    const longitud = distanciaM({ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] });
+    if (longitud < 1) continue;
+    if (anterior && tramoDesdeGiro >= 35) {
+      const angulo = Math.atan2(
+        anterior[0] * actual[1] - anterior[1] * actual[0],
+        anterior[0] * actual[0] + anterior[1] * actual[1],
+      ) * 180 / Math.PI;
+      if (Math.abs(angulo) >= 55) {
+        pasos.push(`Avanza ${formatearDistancia(metros)}`);
+        pasos.push(angulo > 0 ? 'Gira a la izquierda' : 'Gira a la derecha');
+        metros = 0;
+        tramoDesdeGiro = 0;
+      }
+    }
+    metros += longitud;
+    tramoDesdeGiro += longitud;
+    anterior = actual;
+  }
+  if (metros > 0) pasos.push(`Avanza ${formatearDistancia(metros)}`);
+  pasos.push('Llegaste a tu destino');
+  return pasos;
+}
 
 const FILTROS_HORARIO = [
   { id: 'todos', nombre: 'Todos', horas: '00–23 h' },
@@ -187,6 +137,15 @@ const FILTROS_HORARIO = [
   { id: 'noche', nombre: 'Noche', horas: '18–23 h' },
 ] as const;
 type FiltroHorario = (typeof FILTROS_HORARIO)[number]['id'];
+const DELITOS_GEOJSON = delitosOffline as GeoJSONDelitos;
+const CONTEO_POR_TURNO = DELITOS_GEOJSON.features.reduce<Record<string, number>>(
+  (conteos, feature) => {
+    const turno = feature.properties.turno;
+    if (turno) conteos[turno] = (conteos[turno] ?? 0) + 1;
+    return conteos;
+  },
+  {},
+);
 
 type DetalleDelito = {
   tipo?: string;
@@ -195,68 +154,6 @@ type DetalleDelito = {
   modalidad?: string;
   via?: string;
 };
-
-function textoDelito(valor: unknown): string | undefined {
-  if (typeof valor !== 'string') return undefined;
-  const limpio = valor.trim().replace(/\s+/g, ' ');
-  if (
-    !limpio ||
-    ['null', 'undefined', 'nan', '—', '-'].includes(limpio.toLowerCase())
-  ) {
-    return undefined;
-  }
-  const minusculas = limpio.toLocaleLowerCase('es-PE');
-  return minusculas.charAt(0).toLocaleUpperCase('es-PE') + minusculas.slice(1);
-}
-
-function fechaDelito(fecha?: string, turno?: string): string | undefined {
-  const coincidencia = fecha?.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!coincidencia) return undefined;
-
-  const [, anioTexto, mesTexto, diaTexto] = coincidencia;
-  const anio = Number(anioTexto);
-  const mes = Number(mesTexto);
-  const dia = Number(diaTexto);
-  const fechaUtc = new Date(Date.UTC(anio, mes - 1, dia));
-  if (
-    fechaUtc.getUTCFullYear() !== anio ||
-    fechaUtc.getUTCMonth() !== mes - 1 ||
-    fechaUtc.getUTCDate() !== dia
-  ) {
-    return undefined;
-  }
-
-  const legible = new Intl.DateTimeFormat('es-PE', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(fechaUtc);
-  const turnoLegible = turno?.trim().toLocaleLowerCase('es-PE');
-  return `${legible}${turnoLegible ? `, ${turnoLegible}` : ''}`;
-}
-
-function MiniaturaEstilo({ paleta }: { paleta: PaletaMapa }) {
-  return (
-    <View style={[styles.miniMapa, { backgroundColor: paleta.fondo }]}>
-      <View style={[styles.miniParque, { backgroundColor: paleta.parques }]} />
-      <View style={[styles.miniAgua, { backgroundColor: paleta.agua }]} />
-      <View
-        style={[
-          styles.miniCalle,
-          { backgroundColor: paleta.calles, transform: [{ rotate: '-18deg' }] },
-        ]}
-      />
-      <View
-        style={[
-          styles.miniAvenida,
-          { backgroundColor: paleta.avenidas, transform: [{ rotate: '24deg' }] },
-        ]}
-      />
-      <View style={[styles.miniEtiqueta, { backgroundColor: paleta.texto }]} />
-    </View>
-  );
-}
 
 // Celeste del punto de ubicacion actual (RF-002).
 const CELESTE = '#33B5E5';
@@ -340,25 +237,23 @@ export default function MapaScreen({
   const [calculando, setCalculando] = useState(false);
   const [destinoConfirmado, setDestinoConfirmado] = useState(false);
   const [ruta, setRuta] = useState<RespuestaRuta | null>(null);
+  const [verRutaCompleta, setVerRutaCompleta] = useState(false);
   const [errorRuta, setErrorRuta] = useState<AvisoError | null>(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [mapaDelitosActivo, setMapaDelitosActivo] = useState(false);
+  const [temaMapa, setTemaMapa] = useState<'claro' | 'oscuro'>('claro');
   const [filtroHorario, setFiltroHorario] = useState<FiltroHorario>('todos');
-  const [estiloMapa, setEstiloMapa] = useState<EstiloMapaId>('claro');
+  const [vistaDelitos, setVistaDelitos] = useState<VistaDelitos>('puntos');
   const [detalleDelito, setDetalleDelito] = useState<DetalleDelito | null>(null);
   const [cuestionariosVisibles, setCuestionariosVisibles] = useState(false);
-  const delitosGeoJSON = delitosOffline as GeoJSONDelitos;
-  const delitosFiltrados = useMemo(() => {
-    if (filtroHorario === 'todos') return delitosGeoJSON;
-    return {
-      ...delitosGeoJSON,
-      features: delitosGeoJSON.features.filter(
-        (feature) =>
-          feature.properties.turno?.trim().toLocaleLowerCase('es-PE') ===
-          filtroHorario,
-      ),
-    };
-  }, [delitosGeoJSON, filtroHorario]);
+  const delitosGeoJSON = DELITOS_GEOJSON;
+  // El filtro se aplica en MapLibre sin recrear ni transferir el GeoJSON.
+  const filtroDelitos: ['==', ['get', string], string] | undefined = filtroHorario === 'todos'
+    ? undefined
+    : ['==', ['get', 'turno'], filtroHorario];
+  const conteoDelitos = filtroHorario === 'todos'
+    ? delitosGeoJSON.features.length
+    : CONTEO_POR_TURNO[filtroHorario] ?? 0;
   const fechaDetalle = detalleDelito
     ? fechaDelito(detalleDelito.fecha, detalleDelito.turno)
     : undefined;
@@ -424,6 +319,9 @@ export default function MapaScreen({
   // hay que reproyectarlos cada vez que la camara se mueve. project() es
   // asincrono y devuelve dp, la misma unidad que left y top.
   const reproyectar = useCallback(async () => {
+    // En la etapa inicial no hay pines anclados; no hace falta programar un
+    // setState asíncrono cada vez que se monta o panea el mapa.
+    if (!salidaRef.current && !destinoFijoRef.current) return;
     const mapa = mapRef.current;
     if (!mapa) return;
     const proyectar = async (p: Punto | null) => {
@@ -635,7 +533,7 @@ export default function MapaScreen({
   };
 
   // Vuelve a mover el destino, dejando el pin donde estaba calculado. Se llega
-  // aqui tocando el pin de destino, o el boton "Cambiar destino".
+  // aqui tocando el pin de destino.
   const cambiarDestino = () => {
     if (!destinoFijo) return;
     destinoFijoRef.current = null;
@@ -746,7 +644,25 @@ export default function MapaScreen({
   })();
 
   const segura = ruta?.rutas.segura;
+  const indicaciones = segura ? indicacionesRuta(segura.coordenadas) : [];
   const corta = ruta?.rutas.corta;
+  const mostrarAlternativa = ruta
+    ? hayRutaAlternativa(corta, ruta.comparacion.mismo_camino)
+    : false;
+  const mostrarRutaCompleta = () => {
+    if (!segura?.coordenadas.length) return;
+    const coordenadas = segura.coordenadas;
+    cameraRef.current?.fitBounds(
+      [
+        Math.min(...coordenadas.map((p) => p[0])),
+        Math.min(...coordenadas.map((p) => p[1])),
+        Math.max(...coordenadas.map((p) => p[0])),
+        Math.max(...coordenadas.map((p) => p[1])),
+      ],
+      { padding: { top: 50, right: 32, bottom: 260, left: 32 }, duration: 650 },
+    );
+    setVerRutaCompleta(true);
+  };
   // En 'salida' la salida es el centro; despues, la fijada.
   const origen = salida ?? centro;
   const ubicacionesCoinciden =
@@ -774,7 +690,7 @@ export default function MapaScreen({
       <Map
         ref={mapRef}
         style={styles.map}
-        mapStyle={style}
+        mapStyle={temaMapa === 'claro' ? style : darkStyle}
         logo={false}
         attribution={true}
         onRegionIsChanging={alMoverCamara}
@@ -792,39 +708,43 @@ export default function MapaScreen({
           minZoom={ZOOM_MINIMO}
         />
 
-        {ESTILOS_MAPA.flatMap((opcion) =>
-          opcion.estilo.layers.slice(1).map((capa) => {
-            const activo = opcion.id === estiloMapa;
-            const layout = {
-              ...('layout' in capa && capa.layout ? capa.layout : {}),
-              visibility: activo ? ('visible' as const) : ('none' as const),
-            };
-            return (
-              <Layer
-                key={`${opcion.id}-${capa.id}`}
-                {...capa}
-                id={`${opcion.id}-${capa.id}`}
-                layout={layout}
-              />
-            );
-          }),
-        )}
-
         {mapaDelitosActivo && (
           <GeoJSONSource
             id="delitos"
-            data={delitosFiltrados}
-            onPress={abrirDetalleDelito}
+            data={delitosGeoJSON}
+            onPress={vistaDelitos === 'puntos' ? abrirDetalleDelito : undefined}
           >
             <Layer
               id="delitos-puntos"
+              filter={filtroDelitos}
+              layout={{ visibility: vistaDelitos === 'puntos' ? 'visible' : 'none' }}
               type="circle"
               paint={{
-                'circle-radius': 7,
-                'circle-color': '#D83B32',
-                'circle-opacity': 0.82,
-                'circle-stroke-width': 1.5,
+                'circle-radius': 5,
+                'circle-color': '#F26445',
+                'circle-opacity': 0.62,
+                'circle-stroke-width': 1,
                 'circle-stroke-color': '#FFFFFF',
+              }}
+            />
+            <Layer
+              id="delitos-calor"
+              type="heatmap"
+              filter={filtroDelitos}
+              layout={{ visibility: vistaDelitos === 'calor' ? 'visible' : 'none' }}
+              paint={{
+                'heatmap-weight': 1,
+                'heatmap-intensity': 1,
+                'heatmap-radius': 22,
+                'heatmap-opacity': 0.72,
+                'heatmap-color': [
+                  'interpolate', ['linear'], ['heatmap-density'],
+                  0, 'rgba(255,255,178,0)',
+                  0.25, '#fed976',
+                  0.5, '#fd8d3c',
+                  0.75, '#f03b20',
+                  1, '#bd0026',
+                ],
               }}
             />
           </GeoJSONSource>
@@ -934,9 +854,6 @@ export default function MapaScreen({
       {modo === 'salida' && (
         <PinCentrado tipo="salida" etiqueta={nombrePin} />
       )}
-      {modo === 'destino' && (
-        <PinCentrado tipo="destino" etiqueta={nombrePin} />
-      )}
       {modo !== 'salida' && pantalla.salida && (
         <PinAnclado
           tipo="salida"
@@ -944,6 +861,11 @@ export default function MapaScreen({
           onPress={cambiarSalida}
           descripcion="Punto de salida. Pulsa para moverlo en el mapa"
         />
+      )}
+      {/* El destino se dibuja despues de la salida para quedar encima cuando
+          ambos puntos coinciden mientras se mueve el mapa. */}
+      {modo === 'destino' && (
+        <PinCentrado tipo="destino" etiqueta={nombrePin} />
       )}
       {modo === 'ruta' && pantalla.destino && (
         <PinAnclado
@@ -1025,41 +947,27 @@ export default function MapaScreen({
         </Pressable>
         {menuAbierto && (
           <View style={styles.menuDesplegable}>
-            <Text style={styles.menuSeccion}>Estilo del mapa</Text>
-            <View style={styles.estilosMapa}>
-              {ESTILOS_MAPA.map((opcion) => {
-                const activo = opcion.id === estiloMapa;
-                return (
-                  <Pressable
-                    key={opcion.id}
-                    style={[
-                      styles.opcionEstilo,
-                      activo && styles.opcionEstiloActiva,
-                    ]}
-                    onPress={() => setEstiloMapa(opcion.id)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`Estilo ${opcion.nombre}`}
-                    accessibilityState={{ checked: activo }}
-                  >
-                    <View style={styles.miniMapaContenedor}>
-                      <MiniaturaEstilo paleta={opcion.paleta} />
-                      {activo && (
-                        <View style={styles.marcaEstiloActivo}>
-                          <Text style={styles.marcaEstiloTexto}>✓</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text
-                      style={[
-                        styles.nombreEstilo,
-                        activo && styles.nombreEstiloActivo,
-                      ]}
-                    >
-                      {opcion.nombre}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            <View style={styles.menuCabecera}>
+              <IconoOpcionMenu tipo="mapa" color="#2F6FEB" />
+              <Text style={styles.menuTitulo}>Opciones del mapa</Text>
+            </View>
+            <Text style={styles.menuSeccion}>Mapa de la ciudad</Text>
+            <View style={styles.filtrosHorario}>
+              {(['claro', 'oscuro'] as const).map((tema) => (
+                <Pressable
+                  key={tema}
+                  style={[styles.opcionHorario, styles.opcionConIcono, temaMapa === tema && styles.opcionHorarioActiva]}
+                  onPress={() => setTemaMapa(tema)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`Mapa ${tema}`}
+                  accessibilityState={{ checked: temaMapa === tema }}
+                >
+                  <IconoOpcionMenu tipo={tema === 'claro' ? 'sol' : 'luna'} color={temaMapa === tema ? '#2F6FEB' : '#60646C'} />
+                  <Text style={[styles.nombreHorario, temaMapa === tema && styles.nombreHorarioActivo]}>
+                    {tema === 'claro' ? 'Claro' : 'Oscuro'}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
             <View style={styles.menuSeparador} />
             <Pressable
@@ -1069,7 +977,10 @@ export default function MapaScreen({
               accessibilityLabel="Activar mapa de delitos"
               accessibilityState={{ checked: mapaDelitosActivo }}
             >
-              <Text style={styles.menuOpcionTexto}>Activar mapa de delitos</Text>
+              <View style={styles.menuOpcionContenido}>
+                <IconoOpcionMenu tipo="delitos" color="#D83B32" />
+                <Text style={styles.menuOpcionTexto}>Mapa de delitos</Text>
+              </View>
               <View
                 style={[
                   styles.menuInterruptor,
@@ -1086,7 +997,28 @@ export default function MapaScreen({
             </Pressable>
             {mapaDelitosActivo && (
               <>
-                <Text style={styles.menuSeccion}>Puntos por horario</Text>
+                <Text style={styles.menuSeccion}>Vista de delitos</Text>
+                <View style={styles.filtrosHorario}>
+                  {VISTAS_DELITOS.map((vista) => (
+                    <Pressable
+                      key={vista.id}
+                      style={[styles.opcionHorario, styles.opcionConIcono, vistaDelitos === vista.id && styles.opcionHorarioActiva]}
+                      onPress={() => setVistaDelitos(vista.id)}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`Vista ${vista.nombre}`}
+                      accessibilityState={{ checked: vistaDelitos === vista.id }}
+                    >
+                      <IconoOpcionMenu tipo={vista.id} color={vistaDelitos === vista.id ? '#2F6FEB' : '#60646C'} />
+                      <Text style={[styles.nombreHorario, vistaDelitos === vista.id && styles.nombreHorarioActivo]}>
+                        {vista.nombre}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={styles.menuSeccionConIcono}>
+                  <IconoOpcionMenu tipo="reloj" color="#60646C" />
+                  <Text style={styles.menuSeccion}>Delitos por horario</Text>
+                </View>
                 <View style={styles.filtrosHorario}>
                   {FILTROS_HORARIO.map((filtro) => {
                     const activo = filtro.id === filtroHorario;
@@ -1124,9 +1056,9 @@ export default function MapaScreen({
                 </View>
                 <Text style={styles.conteoDelitos}>
                   {new Intl.NumberFormat('es-PE').format(
-                    delitosFiltrados.features.length,
+                    conteoDelitos,
                   )}{' '}
-                  puntos visibles
+                  delitos en este horario
                 </Text>
               </>
             )}
@@ -1140,7 +1072,10 @@ export default function MapaScreen({
               accessibilityRole="button"
               accessibilityLabel="Responder cuestionarios"
             >
-              <Text style={styles.menuOpcionTexto}>Responder cuestionarios</Text>
+              <View style={styles.menuOpcionContenido}>
+                <IconoOpcionMenu tipo="formulario" color="#2F6FEB" />
+                <Text style={styles.menuOpcionTexto}>Responder cuestionarios</Text>
+              </View>
             </Pressable>
           </View>
         )}
@@ -1228,34 +1163,56 @@ export default function MapaScreen({
         {modo === 'ruta' && ruta && (
           <View style={styles.tarjeta}>
             <View style={styles.tarjetaCaja}>
-              <Text style={styles.tarjetaTitulo}>¡Ruta calculada!</Text>
+              <View style={styles.tarjetaCabecera}>
+                <Text style={styles.tarjetaTitulo}>¡Ruta calculada!</Text>
+                <Text style={styles.tarjetaCoordenadas}>
+                  Turno {ruta.turno_texto}
+                </Text>
+              </View>
               <Text style={styles.trayecto} numberOfLines={1}>
                 {nombreSalida} → {nombreDestino}
               </Text>
-              <Text style={styles.tarjetaCoordenadas}>
-                Turno {ruta.turno_texto}
-              </Text>
 
               <View style={styles.resumenCaja}>
-                <Text style={styles.resumenTexto}>{ruta.resumen}</Text>
+                <Text style={styles.resumenTexto}>
+                  {ruta.comparacion.mismo_camino
+                    ? 'Misma ruta y mismo riesgo estimado'
+                    : rutasSonPracticamenteIguales(ruta.comparacion)
+                      ? 'Prácticamente igual'
+                    : `${FORMATO_PORCENTAJE.format(ruta.comparacion.desvio_pct)}% más larga - ${FORMATO_PORCENTAJE.format(ruta.comparacion.reduccion_riesgo_pct)}% más segura`}
+                </Text>
                 {segura ? (
                   <Text style={styles.detalleTexto}>
                     Segura · {segura.distancia_texto} · {segura.tiempo_texto}
                   </Text>
                 ) : null}
-                {corta && !ruta.comparacion.mismo_camino ? (
+                {corta && mostrarAlternativa ? (
                   <Text style={styles.detalleSecundario}>
                     Corta · {corta.distancia_texto} · {corta.tiempo_texto}
                   </Text>
                 ) : null}
               </View>
 
+              <Pressable
+                style={styles.verRutaBoton}
+                onPress={mostrarRutaCompleta}
+                accessibilityRole="button"
+                accessibilityLabel="Ver ruta completa e indicaciones"
+              >
+                <View style={styles.verRutaContenido}>
+                  <IconoOpcionMenu tipo="ojo" color="#168047" />
+                  <Text style={styles.verRutaTexto}>Ver ruta completa e indicaciones</Text>
+                </View>
+              </Pressable>
+
               <View style={styles.acciones}>
                 <Pressable
                   style={styles.botonSecundario}
-                  onPress={cambiarDestino}
+                  onPress={() => setCuestionariosVisibles(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Calificar app"
                 >
-                  <Text style={styles.botonTextoSecundario}>Cambiar destino</Text>
+                  <Text style={styles.botonTextoSecundario}>Calificar app</Text>
                 </Pressable>
 
                 <Pressable
@@ -1288,6 +1245,33 @@ export default function MapaScreen({
         visible={cuestionariosVisibles}
         onCerrar={() => setCuestionariosVisibles(false)}
       />
+      <Modal
+        visible={verRutaCompleta}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setVerRutaCompleta(false)}
+      >
+        <View style={styles.rutaModalOverlay}>
+          <Pressable style={styles.rutaModalFondo} onPress={() => setVerRutaCompleta(false)} />
+          <View style={styles.rutaModalTarjeta}>
+            <View style={styles.detalleCabecera}>
+              <Text style={styles.detalleTitulo}>Ruta completa</Text>
+              <Pressable onPress={() => setVerRutaCompleta(false)} accessibilityRole="button" accessibilityLabel="Cerrar indicaciones">
+                <Text style={styles.detalleCerrar}>×</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.rutaAviso}>Sigue la línea verde en el mapa. Los giros son aproximados.</Text>
+            <ScrollView style={styles.rutaPasos}>
+              {indicaciones.map((paso, indice) => (
+                <View key={indice} style={styles.rutaPaso}>
+                  <Text style={styles.rutaPasoNumero}>{indice + 1}</Text>
+                  <Text style={styles.rutaPasoTexto}>{paso}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
       <Modal
         visible={detalleDelito !== null}
         transparent

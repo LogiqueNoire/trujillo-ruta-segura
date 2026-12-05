@@ -56,7 +56,7 @@ npx expo start --dev-client --localhost
 
 No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
 
-> **Importante:** la ruta del proyecto debe ser **corta**. Windows limita las rutas a 260 caracteres, y CMake/ninja repite dentro de `.cxx` la ruta completa del código fuente de `react-native-reanimated`, así que compilando desde una ruta larga (por ejemplo `C:\Users\<usuario>\workspace\trujillo-rutas-seguras\trujillo-expo`) el build falla con `ninja: error: manifest 'build.ninja' still dirty after 100 tries` (CMake se reconfigura sin parar). Los espacios en la ruta lo empeoran, pero quitarlos no basta. **Compila siempre desde una copia corta, `C:\trs`** (pasos abajo); activar `LongPathsEnabled` en Windows no es fiable con el ninja de Android.
+> **Importante:** Windows y CMake/ninja pueden fallar cuando la ruta completa del proyecto es demasiado larga (`ninja: error: manifest 'build.ninja' still dirty after 100 tries`). Esta copia del proyecto está en `C:\trujillo-rutas-seguras\trujillo-expo`, una ruta suficientemente corta para compilar directamente. Si el proyecto se mueve a una ruta más larga y aparece ese error, usa una ubicación corta como `C:\trs`.
 
 `npx expo run:android --variant release` no sirve aquí: además de compilar intenta instalar en un dispositivo y falla si no hay uno conectado.
 
@@ -64,17 +64,10 @@ No requiere cuenta de Expo ni dispositivo conectado. El APK queda en `android/ap
 npx expo prebuild --platform android --no-install
 ```
 
-Copiar el proyecto a `C:\trs` (PowerShell):
+Compilar desde la carpeta del proyecto (solo arm64, ~65 MB; sirve para casi cualquier celular reciente):
 
 ```powershell
-$src = "C:\Users\leand\workspace\trujillo-rutas-seguras\trujillo-expo"
-robocopy $src "C:\trs" /E /NFL /NDL /NJH /NJS /NP /XD "$src\.git" "$src\android\build" "$src\android\app\build" "$src\android\.gradle" ".cxx" /XF "*.apk"
-```
-
-Compilar (solo arm64, ~65 MB; sirve para casi cualquier celular reciente):
-
-```powershell
-cd C:\trs\android
+cd C:\trujillo-rutas-seguras\trujillo-expo\android
 .\gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 ```
 
@@ -86,7 +79,7 @@ Para un APK que funcione en todas las arquitecturas (~158 MB), omitir `-PreactNa
 
 Pasar el APK al celular (USB, Drive, WhatsApp), abrirlo y permitir "instalar apps de orígenes desconocidos". El build release se firma con la keystore de debug: sirve para instalar, no para publicar en Play Store.
 
-Si cambias la carpeta de lugar o le cambias el nombre, o la copias desde otro disco, pueden quedar cachés obsoletas que también rompen el build: las cachés de CMake (`.cxx`) guardan rutas absolutas de la ubicación anterior. Bórralas y compila de nuevo (en PowerShell; `robocopy` contra una carpeta vacía borra también las rutas de más de 260 caracteres, donde `Remove-Item` falla):
+Si cambias la carpeta de lugar o le cambias el nombre, pueden quedar cachés obsoletas que también rompen el build: las cachés de CMake (`.cxx`) guardan rutas absolutas de la ubicación anterior. Bórralas y compila de nuevo (en PowerShell; `robocopy` contra una carpeta vacía borra también las rutas de más de 260 caracteres, donde `Remove-Item` falla):
 
 ```powershell
 cd android; .\gradlew --stop; cd ..
@@ -97,7 +90,29 @@ Get-ChildItem android, node_modules -Directory -Recurse -Depth 4 -Force -Filter 
 }
 ```
 
-Si cambias el código y compilas desde una copia (`C:\trs`), vuelve a correr el `robocopy` antes de compilar. Si cambias dependencias nativas, ejecuta antes `npx expo prebuild --clean` en el proyecto original.
+Si cambias dependencias nativas, ejecuta antes `npx expo prebuild --clean` en la raíz del proyecto y luego vuelve a compilar.
+
+## Generar una versión para iOS sin EAS (macOS)
+
+La compilación local de iOS requiere una Mac con Xcode instalado. No se puede generar un `.ipa` localmente desde Windows. En la Mac, desde la raíz del proyecto, ejecuta:
+
+```bash
+npx expo prebuild --platform ios
+npx expo run:ios --configuration Release --device
+```
+
+Esto compila e intenta instalar la app en un iPhone conectado. Para generar un archivo `.ipa` para distribución/ad hoc desde Xcode, abre `ios/trujilloexpo.xcworkspace`, selecciona **Any iOS Device (arm64)** y usa **Product > Archive**; luego distribuye el archivo desde Organizer. La instalación en dispositivos requiere firma con certificados y perfil de aprovisionamiento de Apple.
+
+## Generar una versión para iOS con EAS Build
+
+Desde Windows, EAS compila la app iOS en la nube. Requiere una cuenta de Expo. Para instalarla en un iPhone como build interno, se necesita una cuenta del Apple Developer Program y registrar el dispositivo en el proceso de EAS. Ejecuta desde la raíz del proyecto:
+
+```bash
+npx eas-cli login
+npx eas-cli build --platform ios --profile preview
+```
+
+El perfil `preview` está configurado para Android; antes de usar el comando iOS, EAS puede pedir que configures las credenciales y el dispositivo Apple. Para distribución por App Store se requiere configurar firma de producción y App Store Connect.
 
 ### Alternativa: EAS (nube, requiere cuenta de Expo)
 

@@ -17,9 +17,10 @@ export function describirErrorRuta(e: unknown): AvisoError {
 
   if (/fuera del area/i.test(mensaje)) {
     const punto = /^destino/i.test(mensaje) ? 'destino' : 'salida';
+    const articulo = punto === 'destino' ? 'el' : 'la';
     return {
       titulo: `Tu ${punto} está fuera de la zona de rutas`,
-      detalle: `Mueve el ${punto} dentro de Trujillo e inténtalo de nuevo`,
+      detalle: `Mueve ${articulo} ${punto} dentro de Trujillo e inténtalo de nuevo`,
     };
   }
 

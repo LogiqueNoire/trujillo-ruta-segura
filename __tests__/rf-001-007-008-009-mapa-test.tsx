@@ -165,9 +165,40 @@ describe('RF-007 mapa de calor y filtro por turno', () => {
     fireEvent.press(screen.getByLabelText('Tarde, 12–17 h'));
     expect(screen.getByTestId('source-delitos')).toBeTruthy();
     expect(leerEstado().__layers?.['delitos-calor']).toMatchObject({
-      filter: ['==', ['get', 'turno'], 'tarde'],
+      filter: ['all', ['==', ['get', 'anio'], 2026], ['==', ['get', 'turno'], 'tarde']],
       layout: { visibility: 'visible' },
     });
+  });
+
+  it('abre en todo 2026 y permite elegir mes y año disponibles', () => {
+    render(<MapaScreen />);
+    fireEvent.press(screen.getByLabelText('Abrir menú'));
+    fireEvent.press(screen.getByLabelText('Activar mapa de delitos'));
+    expect(leerEstado().__layers?.['delitos-puntos']?.filter).toEqual([
+      'all', ['==', ['get', 'anio'], 2026],
+    ]);
+    expect(screen.getByLabelText('Nov 2026').props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByLabelText('Oct 2026'));
+    expect(leerEstado().__layers?.['delitos-puntos']?.filter).toEqual([
+      'all', ['==', ['get', 'anio'], 2026], ['==', ['get', 'mes'], 10],
+    ]);
+    fireEvent.press(screen.getByLabelText('Año anterior'));
+    expect(leerEstado().__layers?.['delitos-puntos']?.filter).toEqual([
+      'all', ['==', ['get', 'anio'], 2025],
+    ]);
+    expect(screen.getByLabelText('Nov 2025').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('amplía la exploración de delitos sin ampliar la zona de rutas', () => {
+    render(<MapaScreen />);
+    const limitesRutas = leerEstado().__cameraProps?.maxBounds;
+    fireEvent.press(screen.getByLabelText('Abrir menú'));
+    fireEvent.press(screen.getByLabelText('Activar mapa de delitos'));
+    expect(leerEstado().__cameraProps?.maxBounds).not.toEqual(limitesRutas);
+    expect(screen.queryByLabelText('Buscar destino')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Activar mapa de delitos'));
+    expect(leerEstado().__cameraProps?.maxBounds).toEqual(limitesRutas);
+    expect(screen.getByLabelText('Buscar destino')).toBeTruthy();
   });
 
   it('mantiene la capa de delitos en datos locales para funcionar sin red', () => {

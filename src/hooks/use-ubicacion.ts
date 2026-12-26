@@ -92,7 +92,10 @@ export function useUbicacion() {
   );
 
   useEffect(() => {
-    iniciar({ preguntar: true });
+    let activo = true;
+    void Promise.resolve().then(() => {
+      if (activo) void iniciar({ preguntar: true });
+    });
 
     // El GPS se puede apagar o encender con la app abierta (por ejemplo desde
     // los ajustes rapidos), y la suscripcion no avisa. Cada 5 s revisamos: si se
@@ -125,6 +128,7 @@ export function useUbicacion() {
     });
 
     return () => {
+      activo = false;
       clearInterval(revision);
       sub.remove();
       detener();

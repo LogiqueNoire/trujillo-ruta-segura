@@ -10,6 +10,7 @@ import {
   type StyleSpecification,
   type ViewStateChangeEvent,
 } from '@maplibre/maplibre-react-native';
+import type { FilterSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LayoutChangeEvent,
@@ -21,6 +22,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,7 +32,6 @@ import {
   type GeoJSONDelitos,
   type RespuestaRuta,
 } from '@/api/rutasegura';
-import delitosOffline from '@/data/delitos.json';
 import { useDestinosRecientes } from '@/hooks/use-destinos-recientes';
 import { useUbicacion } from '@/hooks/use-ubicacion';
 import { type Lugar } from '@/utils/buscar';
@@ -47,6 +48,7 @@ import {
   dentroDeTrujillo,
   distanciaM,
   formatearDistancia,
+  LIMITES_DELITOS,
   LIMITES_MAPA,
   type Punto,
 } from '@/utils/geo';
@@ -137,15 +139,26 @@ const FILTROS_HORARIO = [
   { id: 'noche', nombre: 'Noche', horas: '18–23 h' },
 ] as const;
 type FiltroHorario = (typeof FILTROS_HORARIO)[number]['id'];
-const DELITOS_GEOJSON = delitosOffline as GeoJSONDelitos;
-const CONTEO_POR_TURNO = DELITOS_GEOJSON.features.reduce<Record<string, number>>(
-  (conteos, feature) => {
-    const turno = feature.properties.turno;
-    if (turno) conteos[turno] = (conteos[turno] ?? 0) + 1;
-    return conteos;
-  },
-  {},
-);
+const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+// El JSON es voluminoso; require evita que TypeScript infiera decenas de miles
+// de tipos literales al verificar la pantalla.
+const DELITOS_GEOJSON = require('@/data/delitos.json') as GeoJSONDelitos;
+const CONTEOS_DELITOS = new globalThis.Map<string, number>();
+const MESES_DISPONIBLES = new globalThis.Map<number, Set<number>>();
+for (const feature of DELITOS_GEOJSON.features) {
+  const { anio, mes, turno } = feature.properties;
+  if (!MESES_DISPONIBLES.has(anio)) MESES_DISPONIBLES.set(anio, new Set());
+  MESES_DISPONIBLES.get(anio)?.add(mes);
+  for (const periodo of [0, mes]) {
+    for (const horario of ['todos', turno]) {
+      if (!horario) continue;
+      const clave = `${anio}-${periodo}-${horario}`;
+      CONTEOS_DELITOS.set(clave, (CONTEOS_DELITOS.get(clave) ?? 0) + 1);
+    }
+  }
+}
+const ANIOS_DISPONIBLES = [...MESES_DISPONIBLES.keys()].sort((a, b) => a - b);
+const ANIO_INICIAL = MESES_DISPONIBLES.has(2026) ? 2026 : ANIOS_DISPONIBLES.at(-1) ?? 2026;
 
 type DetalleDelito = {
   tipo?: string;
@@ -153,6 +166,7 @@ type DetalleDelito = {
   turno?: string;
   modalidad?: string;
   via?: string;
+  distrito?: string;
 };
 
 // Celeste del punto de ubicacion actual (RF-002).
@@ -226,6 +240,7 @@ export default function MapaScreen({
   // 'destino' es el destino. centroRef lo sigue en cada frame de la camara.
   const [centro, setCentro] = useState<Punto>(CENTRO_CIUDAD);
   const centroRef = useRef<Punto>(CENTRO_CIUDAD);
+  const centroVisualRef = useRef<Punto>(CENTRO_CIUDAD);
   // Salida fijada al pasar a 'destino', y destino fijado al calcular la ruta.
   const [salida, setSalida] = useState<Punto | null>(null);
   const [destinoFijo, setDestinoFijo] = useState<Punto | null>(null);
@@ -241,19 +256,21 @@ export default function MapaScreen({
   const [errorRuta, setErrorRuta] = useState<AvisoError | null>(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [mapaDelitosActivo, setMapaDelitosActivo] = useState(false);
+  const [anioDelitos, setAnioDelitos] = useState(ANIO_INICIAL);
+  const [mesDelitos, setMesDelitos] = useState<number | null>(null);
   const [temaMapa, setTemaMapa] = useState<'claro' | 'oscuro'>('claro');
   const [filtroHorario, setFiltroHorario] = useState<FiltroHorario>('todos');
   const [vistaDelitos, setVistaDelitos] = useState<VistaDelitos>('puntos');
   const [detalleDelito, setDetalleDelito] = useState<DetalleDelito | null>(null);
   const [cuestionariosVisibles, setCuestionariosVisibles] = useState(false);
+  const { height: altoPantalla } = useWindowDimensions();
   const delitosGeoJSON = DELITOS_GEOJSON;
   // El filtro se aplica en MapLibre sin recrear ni transferir el GeoJSON.
-  const filtroDelitos: ['==', ['get', string], string] | undefined = filtroHorario === 'todos'
-    ? undefined
-    : ['==', ['get', 'turno'], filtroHorario];
-  const conteoDelitos = filtroHorario === 'todos'
-    ? delitosGeoJSON.features.length
-    : CONTEO_POR_TURNO[filtroHorario] ?? 0;
+  const filtros: ['==', ['get', string], string | number][] = [['==', ['get', 'anio'], anioDelitos]];
+  if (mesDelitos !== null) filtros.push(['==', ['get', 'mes'], mesDelitos]);
+  if (filtroHorario !== 'todos') filtros.push(['==', ['get', 'turno'], filtroHorario]);
+  const filtroDelitos: FilterSpecification = ['all', ...filtros];
+  const conteoDelitos = CONTEOS_DELITOS.get(`${anioDelitos}-${mesDelitos ?? 0}-${filtroHorario}`) ?? 0;
   const fechaDetalle = detalleDelito
     ? fechaDelito(detalleDelito.fecha, detalleDelito.turno)
     : undefined;
@@ -414,6 +431,7 @@ export default function MapaScreen({
     const { center, userInteraction } = e.nativeEvent;
     const [lon, lat] = center;
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      centroVisualRef.current = { lat, lon };
       // maxBounds ya impide salir de la ciudad en el mapa; esto garantiza que
       // el punto elegido nunca quede fuera aunque el centro llegue un poco
       // pasado el borde.
@@ -451,6 +469,7 @@ export default function MapaScreen({
       turno: textoDelito(properties['turno']),
       modalidad: textoDelito(properties['modalidad']),
       via: textoDelito(properties['tipo_via']),
+      distrito: textoDelito(properties['distrito']),
     });
   };
 
@@ -704,8 +723,8 @@ export default function MapaScreen({
         <Camera
           ref={cameraRef}
           initialViewState={INICIO}
-          maxBounds={LIMITES_MAPA}
-          minZoom={ZOOM_MINIMO}
+          maxBounds={mapaDelitosActivo ? LIMITES_DELITOS : LIMITES_MAPA}
+          minZoom={mapaDelitosActivo ? 10.5 : ZOOM_MINIMO}
         />
 
         {mapaDelitosActivo && (
@@ -803,7 +822,7 @@ export default function MapaScreen({
           </LayerAnnotation>
         )}
 
-        {geoRutas && (
+        {!mapaDelitosActivo && geoRutas && (
           <GeoJSONSource id="rutas" data={geoRutas}>
             <Layer
               id="ruta-corta"
@@ -851,10 +870,10 @@ export default function MapaScreen({
         mientras el panel de bienvenida de index.tsx esta montado encima. Se debe
         a ese panel, no a estas vistas.
       */}
-      {modo === 'salida' && (
+      {!mapaDelitosActivo && modo === 'salida' && (
         <PinCentrado tipo="salida" etiqueta={nombrePin} />
       )}
-      {modo !== 'salida' && pantalla.salida && (
+      {!mapaDelitosActivo && modo !== 'salida' && pantalla.salida && (
         <PinAnclado
           tipo="salida"
           posicion={pantalla.salida}
@@ -864,10 +883,10 @@ export default function MapaScreen({
       )}
       {/* El destino se dibuja despues de la salida para quedar encima cuando
           ambos puntos coinciden mientras se mueve el mapa. */}
-      {modo === 'destino' && (
+      {!mapaDelitosActivo && modo === 'destino' && (
         <PinCentrado tipo="destino" etiqueta={nombrePin} />
       )}
-      {modo === 'ruta' && pantalla.destino && (
+      {!mapaDelitosActivo && modo === 'ruta' && pantalla.destino && (
         <PinAnclado
           tipo="destino"
           posicion={pantalla.destino}
@@ -881,7 +900,7 @@ export default function MapaScreen({
           primera etapa, que no hay ubicacion). Pulsar el de GPS vuelve a pedir
           el acceso (no es obligatorio: el mapa sigue usable); pulsar un error lo
           cierra. */}
-      {(modo === 'destino' || avisoSuperior) && (
+      {!mapaDelitosActivo && (modo === 'destino' || avisoSuperior) && (
         <View
           style={[styles.barraSuperior, { paddingTop: insets.top + 8 }]}
           pointerEvents="box-none"
@@ -946,7 +965,11 @@ export default function MapaScreen({
           <IconoMenu />
         </Pressable>
         {menuAbierto && (
-          <View style={styles.menuDesplegable}>
+          <ScrollView
+            style={[styles.menuDesplegable, { maxHeight: Math.max(220, altoPantalla - insets.top - insets.bottom - 80) }]}
+            contentContainerStyle={styles.menuContenido}
+            nestedScrollEnabled
+          >
             <View style={styles.menuCabecera}>
               <IconoOpcionMenu tipo="mapa" color="#2F6FEB" />
               <Text style={styles.menuTitulo}>Opciones del mapa</Text>
@@ -972,7 +995,16 @@ export default function MapaScreen({
             <View style={styles.menuSeparador} />
             <Pressable
               style={styles.menuOpcion}
-              onPress={() => setMapaDelitosActivo((activo) => !activo)}
+              onPress={() => {
+                if (!mapaDelitosActivo) {
+                  setAnioDelitos(ANIO_INICIAL);
+                  setMesDelitos(null);
+                  setPanel(null);
+                } else {
+                  irA(ajustarALimites(centroVisualRef.current));
+                }
+                setMapaDelitosActivo((activo) => !activo);
+              }}
               accessibilityRole="switch"
               accessibilityLabel="Activar mapa de delitos"
               accessibilityState={{ checked: mapaDelitosActivo }}
@@ -997,6 +1029,77 @@ export default function MapaScreen({
             </Pressable>
             {mapaDelitosActivo && (
               <>
+                <Text style={styles.menuSeccion}>Periodo de delitos</Text>
+                <View style={styles.selectorAnio}>
+                  <Pressable
+                    style={styles.botonAnio}
+                    onPress={() => {
+                      const indice = ANIOS_DISPONIBLES.indexOf(anioDelitos);
+                      if (indice > 0) {
+                        setAnioDelitos(ANIOS_DISPONIBLES[indice - 1]);
+                        setMesDelitos(null);
+                      }
+                    }}
+                    disabled={anioDelitos === ANIOS_DISPONIBLES[0]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Año anterior"
+                    accessibilityState={{ disabled: anioDelitos === ANIOS_DISPONIBLES[0] }}
+                  >
+                    <Text style={styles.textoBotonAnio}>‹</Text>
+                  </Pressable>
+                  <Text style={styles.textoAnio}>{anioDelitos}</Text>
+                  <Pressable
+                    style={styles.botonAnio}
+                    onPress={() => {
+                      const indice = ANIOS_DISPONIBLES.indexOf(anioDelitos);
+                      if (indice < ANIOS_DISPONIBLES.length - 1) {
+                        setAnioDelitos(ANIOS_DISPONIBLES[indice + 1]);
+                        setMesDelitos(null);
+                      }
+                    }}
+                    disabled={anioDelitos === ANIOS_DISPONIBLES[ANIOS_DISPONIBLES.length - 1]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Año siguiente"
+                    accessibilityState={{ disabled: anioDelitos === ANIOS_DISPONIBLES[ANIOS_DISPONIBLES.length - 1] }}
+                  >
+                    <Text style={styles.textoBotonAnio}>›</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.mesesDelitos}>
+                  <Pressable
+                    style={[styles.opcionMes, styles.opcionAnioCompleto, mesDelitos === null && styles.opcionHorarioActiva]}
+                    onPress={() => setMesDelitos(null)}
+                    accessibilityRole="radio"
+                    accessibilityLabel="Todos los meses del año"
+                    accessibilityState={{ checked: mesDelitos === null }}
+                  >
+                    <Text style={[styles.nombreHorario, mesDelitos === null && styles.nombreHorarioActivo]}>Todo el año</Text>
+                  </Pressable>
+                  {MESES.map((nombre, indice) => {
+                    const mes = indice + 1;
+                    const disponible = MESES_DISPONIBLES.get(anioDelitos)?.has(mes) ?? false;
+                    const activo = mesDelitos === mes;
+                    return (
+                      <Pressable
+                        key={nombre}
+                        style={[styles.opcionMes, activo && styles.opcionHorarioActiva, !disponible && styles.opcionMesInactiva]}
+                        onPress={() => setMesDelitos(mes)}
+                        disabled={!disponible}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${nombre} ${anioDelitos}`}
+                        accessibilityState={{ checked: activo, disabled: !disponible }}
+                      >
+                        <Text style={[styles.nombreHorario, activo && styles.nombreHorarioActivo]}>{nombre}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {anioDelitos === 2025 && (
+                  <Text style={styles.notaCobertura}>Jul–oct: cobertura sistemática solo en Trujillo. Nov–dic: sin datos.</Text>
+                )}
+                {anioDelitos === 2026 && (
+                  <Text style={styles.notaCobertura}>Datos disponibles de enero a octubre de 2026.</Text>
+                )}
                 <Text style={styles.menuSeccion}>Vista de delitos</Text>
                 <View style={styles.filtrosHorario}>
                   {VISTAS_DELITOS.map((vista) => (
@@ -1058,7 +1161,7 @@ export default function MapaScreen({
                   {new Intl.NumberFormat('es-PE').format(
                     conteoDelitos,
                   )}{' '}
-                  delitos en este horario
+                  delitos geolocalizados en este periodo
                 </Text>
               </>
             )}
@@ -1077,11 +1180,11 @@ export default function MapaScreen({
                 <Text style={styles.menuOpcionTexto}>Responder cuestionarios</Text>
               </View>
             </Pressable>
-          </View>
+          </ScrollView>
         )}
       </View>
 
-      <View
+      {!mapaDelitosActivo && <View
         style={[
           styles.zonaInferior,
           { paddingBottom: insets.bottom + 16 },
@@ -1225,9 +1328,9 @@ export default function MapaScreen({
             </View>
           </View>
         )}
-      </View>
+      </View>}
 
-      {panel && modo !== 'ruta' && (
+      {!mapaDelitosActivo && panel && modo !== 'ruta' && (
         <PanelBusqueda
           campoInicial={panel}
           textoDe={modo === 'destino' ? nombreSalida : nombrePin}
@@ -1310,6 +1413,12 @@ export default function MapaScreen({
               <View style={styles.detalleCampo}>
                 <Text style={styles.detalleEtiqueta}>Fecha</Text>
                 <Text style={styles.detalleValor}>{fechaDetalle}</Text>
+              </View>
+            )}
+            {detalleDelito?.distrito && (
+              <View style={styles.detalleCampo}>
+                <Text style={styles.detalleEtiqueta}>Distrito</Text>
+                <Text style={styles.detalleValor}>{detalleDelito.distrito}</Text>
               </View>
             )}
             {detalleDelito?.modalidad && (

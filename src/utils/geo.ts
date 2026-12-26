@@ -14,6 +14,12 @@ export const LIMITES_MAPA: [number, number, number, number] = [
   -79.1233, -8.2, -78.93, -8.0,
 ];
 
+// Exploración de denuncias de los diez distritos urbanos. La zona de rutas
+// conserva LIMITES_MAPA porque su grafo vial cubre un área menor.
+export const LIMITES_DELITOS: [number, number, number, number] = [
+  -79.20, -8.30, -78.85, -7.95,
+];
+
 export function dentroDeTrujillo(p: Punto): boolean {
   const [oeste, sur, este, norte] = LIMITES_MAPA;
   return p.lon >= oeste && p.lon <= este && p.lat >= sur && p.lat <= norte;

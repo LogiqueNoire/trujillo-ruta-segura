@@ -15,6 +15,9 @@ export type GeoJSONDelitos = {
     properties: {
       tipo?: string;
       fecha?: string;
+      anio: number;
+      mes: number;
+      distrito?: string;
       turno?: string;
       modalidad?: string;
       tipo_via?: string;

@@ -1,5 +1,6 @@
 {
   "name": "trujillo-expo",
+  "packageManager": "pnpm@12.6.0",
   "main": "expo-router/entry",
   "version": "1.0.0",
   "dependencies": {
